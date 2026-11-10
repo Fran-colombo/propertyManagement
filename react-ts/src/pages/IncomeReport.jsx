@@ -267,6 +267,8 @@ export default function IncomeReport() {
         Facturado son los alquileres de períodos ocupados que se solapan con el rango,
         más el acuerdo de baja si el inquilino paga al dueño. Cobrado es lo pagado
         de esos mismos períodos (incluye cargas iniciales) y el acuerdo de baja.
+        Un intercambio figura como cobrado, con la nota del acuerdo, y no suma
+        como efectivo o transferencia en Transacciones.
         Los meses sin ocupación aparecen como «No factura: no está ocupado», y el
         mes de una baja anticipada que no se cobró, como «Sin cobrar por baja».
         Las cocheras cuentan sus alquileres propios; si van dentro del contrato

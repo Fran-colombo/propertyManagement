@@ -4,6 +4,7 @@ const METHOD_LABELS = {
   cheque: "Cheque",
   carga_inicial: "Carga inicial",
   nota_credito: "Nota de crédito",
+  intercambio: "Intercambio",
   venta: "Venta",
 };
 
@@ -32,5 +33,9 @@ export function paymentSummary(period) {
   const parts = [];
   if (date) parts.push(`Pagado el ${date}`);
   if (method) parts.push(method);
+  const reference = String(period.payment_reference || "").trim();
+  if (String(period.payment_method || "").trim().toLowerCase() === "intercambio" && reference) {
+    parts.push(reference);
+  }
   return parts.join(" · ");
 }

@@ -179,6 +179,20 @@ class CreditNoteData(BaseModel):
     remitted_to_owner: Optional[bool] = None
 
 
+class ExchangePayment(BaseModel):
+    months: int = Field(ge=1, le=36)
+    description: str = Field(min_length=3, max_length=100)
+    payment_date: Optional[date] = None
+    received_by: Optional[str] = "DUENO"
+
+
+def _closed_status(period: ContractPeriod) -> bool:
+    return _status_value(period.payment_status) in (
+        PaymentStatusEnum.PAGADO.value,
+        PaymentStatusEnum.CONTRATO_TERMINADO.value,
+    )
+
+
 @router.post("/{period_id}/payments")
 def register_payment(period_id: int, payment: PaymentData, db: Session = Depends(get_db)):
     period = db.query(ContractPeriod).get(period_id)
@@ -311,6 +325,86 @@ def register_payment(period_id: int, payment: PaymentData, db: Session = Depends
     return {
         "message": "Pago registrado correctamente",
         "remaining_amount": (period.total_amount or 0) - (period.amount_paid or 0),
+    }
+
+
+@router.post("/{period_id}/exchange")
+def register_exchange(period_id: int, data: ExchangePayment, db: Session = Depends(get_db)):
+    """Cover several rent months with a barter. No cash or transfer is recorded."""
+    start = db.query(ContractPeriod).get(period_id)
+    if not start:
+        raise HTTPException(status_code=404, detail="Periodo no encontrado")
+    if _closed_status(start):
+        raise HTTPException(
+            status_code=400,
+            detail="Este período ya está cerrado. Elegí el primer mes que todavía debe.",
+        )
+
+    description = " ".join(data.description.split())
+    paid_on = data.payment_date or date.today()
+    window = (
+        db.query(ContractPeriod)
+        .filter(
+            ContractPeriod.contract_id == start.contract_id,
+            ContractPeriod.start_date >= start.start_date,
+        )
+        .order_by(ContractPeriod.start_date.asc())
+        .limit(data.months)
+        .all()
+    )
+    if len(window) < data.months:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Desde este mes el contrato solo tiene {len(window)} período(s). "
+                f"Pediste {data.months}."
+            ),
+        )
+    blocked = next((p for p in window if _closed_status(p)), None)
+    if blocked:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"El mes {_period_label(blocked)} ya está cerrado. "
+                "Achicá la cantidad o empezá en un mes anterior."
+            ),
+        )
+
+    covered = []
+    total_months = len(window)
+    for index, period in enumerate(window, start=1):
+        remaining = round(max(0.0, (period.total_amount or 0) - (period.amount_paid or 0)), 2)
+        note = (
+            f"Intercambio. {description}. "
+            f"Cubre {_period_label(period)} ({index}/{total_months})."
+        )
+        if len(note) > 255:
+            note = note[:252] + "..."
+        if remaining > 0.009:
+            _add_ledger_entry(
+                db,
+                period,
+                remaining,
+                "intercambio",
+                note,
+                received_by=data.received_by,
+                remitted_to_owner=True,
+                paid_on=paid_on,
+            )
+        else:
+            period.payment_status = PaymentStatusEnum.PAGADO
+            period.payment_date = paid_on
+            period.payment_method = "intercambio"
+        period.payment_reference = description[:100]
+        covered.append(period.id)
+
+    db.commit()
+    last = window[-1]
+    return {
+        "message": "Intercambio registrado. Esos meses quedan pagos y no entra plata.",
+        "months": total_months,
+        "period_ids": covered,
+        "covered_until": last.end_date.isoformat() if last.end_date else None,
     }
 
 

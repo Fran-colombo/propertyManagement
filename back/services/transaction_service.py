@@ -109,14 +109,15 @@ class TransactionService:
         filtered = query.filter(*extra_filters) if extra_filters else query
         currency_norm = func.upper(func.coalesce(TransactionHistory.currency, "PESOS"))
         is_usd = currency_norm == "DOLARES"
+        cash = func.lower(func.coalesce(TransactionHistory.method, "")) != "intercambio"
         total_dolares = float(
-            filtered.filter(is_usd)
+            filtered.filter(is_usd, cash)
             .with_entities(func.coalesce(func.sum(TransactionHistory.amount), 0.0))
             .scalar()
             or 0
         )
         total_pesos = float(
-            filtered.filter(~is_usd)
+            filtered.filter(~is_usd, cash)
             .with_entities(func.coalesce(func.sum(TransactionHistory.amount), 0.0))
             .scalar()
             or 0

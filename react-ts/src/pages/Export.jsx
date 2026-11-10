@@ -16,6 +16,7 @@ import {
   yesNo,
 } from "../utils/exportTable";
 import { downloadSalesReport, fetchAllSales } from "../utils/salesExport";
+import { paymentMethodLabel } from "../utils/paymentInfo";
 
 const MONTHS_ES = [
   "enero",
@@ -188,7 +189,7 @@ function periodRows(periods, currencyFallback) {
       formatMoney(period.amount_paid, currency),
       formatMoney(remainingOf(period), currency),
       period.payment_status || "—",
-      period.payment_method || "—",
+      paymentMethodLabel(period.payment_method) || "—",
       formatEsDate(period.payment_date) || "—",
     ];
   });

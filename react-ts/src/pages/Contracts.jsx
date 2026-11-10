@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Spinner, Table, Alert, Form, Tab, Tabs, Row, Col, Card } from "react-bootstrap";
 import { getAllPendingPeriods, registerPayment, updateTaxes, getPeriodsByMonth } from "../api/contract_period";
+import { registerExchange } from "../api/transaction";
 import { syncContractTgi } from "../api/contract";
 import PayPeriodModal from "../components/PayPeriodModal";
 import EditTaxesModal, { tgiBreakdownLines } from "../components/EditTaxesModal";
@@ -121,7 +122,16 @@ const ContractsTable = () => {
   };
 
   const handlePayment = async (periodId, paymentData) => {
-    await registerPayment(periodId, paymentData);
+    if (paymentData?.method === "intercambio") {
+      await registerExchange(periodId, {
+        months: paymentData.months,
+        description: paymentData.description,
+        payment_date: paymentData.payment_date,
+        received_by: paymentData.received_by,
+      });
+    } else {
+      await registerPayment(periodId, paymentData);
+    }
     loadPeriods();
   };
 

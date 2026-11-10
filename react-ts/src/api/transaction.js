@@ -1,5 +1,13 @@
 import { apiFetch } from "./clients";
 
+export async function registerExchange(periodId, data) {
+  return await apiFetch(`/transactions/${periodId}/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 export async function registerTransaction(periodId, paymentData) {
   return await apiFetch(`/transactions/${periodId}/payments`, {
     method: "POST",

@@ -35,6 +35,16 @@ def _direction_value(value) -> str:
     return str(value or "").strip().upper()
 
 
+def _period_income_note(period: ContractPeriod, waived: bool) -> str | None:
+    if waived:
+        return "Sin cobrar por baja anticipada"
+    method = str(period.payment_method or "").strip().lower()
+    if method == "intercambio":
+        detail = str(period.payment_reference or "").strip()
+        return f"Intercambio: {detail}" if detail else "Intercambio (sin plata)"
+    return period.proration_note or period.termination_note
+
+
 def _is_garage_only_history(address) -> bool:
     return str(address or "").startswith("Garage N°")
 
@@ -323,11 +333,7 @@ class ReportService:
                     amount_paid=paid,
                     payment_status=_status_value(period.payment_status),
                     kind="waived" if waived else "period",
-                    note=(
-                        "Sin cobrar por baja anticipada"
-                        if waived
-                        else period.proration_note or period.termination_note
-                    ),
+                    note=_period_income_note(period, waived),
                 )
             )
 

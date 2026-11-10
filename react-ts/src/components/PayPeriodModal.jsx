@@ -11,6 +11,13 @@ function parseISODate(value) {
   return new Date(y, m - 1, d);
 }
 
+function monthLabel(value) {
+  const date = parseISODate(value);
+  if (!date) return "—";
+  const label = date.toLocaleDateString("es-AR", { month: "long", year: "numeric" });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
 function todayIso() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -63,6 +70,10 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
   const [dailyRate, setDailyRate] = useState(DEFAULT_DAILY_RATE);
   const [customFee, setCustomFee] = useState("");
   const [alreadyPaid, setAlreadyPaid] = useState(false);
+  const [exchangeMonths, setExchangeMonths] = useState(12);
+  const [exchangeDescription, setExchangeDescription] = useState("");
+  const [exchangeError, setExchangeError] = useState("");
+  const [contractPeriods, setContractPeriods] = useState([]);
 
   const dailyFee = round2(
     unpaidPrincipal * (Number(dailyRate) || 0) / 100 * daysOverdue
@@ -99,7 +110,29 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
     setDailyRate(DEFAULT_DAILY_RATE);
     setCustomFee("");
     setAlreadyPaid(false);
+    setExchangeMonths(12);
+    setExchangeDescription("");
+    setExchangeError("");
+    setContractPeriods([]);
   }, [show]);
+
+  const isExchange = paymentData.method === "intercambio" && !alreadyPaid;
+  const contractId = period?.contract?.id || period?.contract_id;
+
+  useEffect(() => {
+    if (!show || !isExchange || !contractId) return;
+    let cancelled = false;
+    getPeriodsByContract(contractId)
+      .then((rows) => {
+        if (!cancelled) setContractPeriods(rows || []);
+      })
+      .catch(() => {
+        if (!cancelled) setContractPeriods([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [show, isExchange, contractId]);
 
   useEffect(() => {
     if (!show) return;
@@ -107,7 +140,16 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
   }, [show, chargeLateFee, feeMode, dailyRate, customFee, remainingAfterFee]);
 
   const extra = round2((paymentData.amount || 0) - remainingAfterFee);
-  const isOverpay = extra > 0.009;
+  const isOverpay = extra > 0.009 && !isExchange;
+  const monthsAsked = Math.max(1, Number(exchangeMonths) || 1);
+  const fromHere = contractPeriods
+    .filter((row) => String(row.start_date || "") >= String(period?.start_date || "").slice(0, 10))
+    .sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)));
+  const exchangeWindow = fromHere.slice(0, monthsAsked);
+  const exchangeBlocked = exchangeWindow.filter(
+    (row) => row.payment_status === "PAGADO" || row.payment_status === "CONTRATO_TERMINADO"
+  );
+  const exchangeShort = contractPeriods.length > 0 && fromHere.length < monthsAsked;
 
   const submitPayment = async (payload) => {
     setSaving(true);
@@ -115,12 +157,19 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
       await onPay(period.id, payload);
       setOverpayOpen(false);
       const cashReceipt = !alreadyPaid && payload.method === "efectivo";
+      const exchange = payload.method === "intercambio";
       setFeedback({
         variant: "success",
-        title: alreadyPaid ? "Marcado como cobrado" : "Pago registrado",
+        title: alreadyPaid
+          ? "Marcado como cobrado"
+          : exchange
+            ? "Intercambio registrado"
+            : "Pago registrado",
         message: alreadyPaid
           ? "El período quedó PAGADO y no se registró una transferencia nueva."
-          : "El pago se registró correctamente.",
+          : exchange
+            ? `Quedaron cubiertos ${payload.months} mes${payload.months === 1 ? "" : "es"}. No entra plata en efectivo ni transferencia.`
+            : "El pago se registró correctamente.",
         amount: payload.amount,
         cashReceipt,
       });
@@ -143,6 +192,12 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
       payload.method = "carga_inicial";
       return payload;
     }
+    if (payload.method === "intercambio") {
+      payload.months = monthsAsked;
+      payload.description = exchangeDescription.trim();
+      payload.amount = 0;
+      return payload;
+    }
     if (chargeLateFee && daysOverdue > 0) {
       payload.apply_late_fee = true;
       payload.late_fee_mode = feeMode;
@@ -156,6 +211,25 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (isExchange) {
+      if (exchangeDescription.trim().length < 3) {
+        setExchangeError("Describí el intercambio. Por ejemplo: cochera por USD 10.000.");
+        return;
+      }
+      if (exchangeShort) {
+        setExchangeError(
+          `Desde este mes el contrato tiene ${fromHere.length} período(s) y pediste ${monthsAsked}.`
+        );
+        return;
+      }
+      if (exchangeBlocked.length > 0) {
+        setExchangeError("Hay un mes de ese rango que ya está cerrado. Achicá la cantidad.");
+        return;
+      }
+      setExchangeError("");
+      submitPayment(buildPayload(paymentData));
+      return;
+    }
     if (!alreadyPaid && isOverpay) {
       setOverpayOpen(true);
       return;
@@ -235,7 +309,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
       ) : (
       <>
       <Modal.Header closeButton>
-        <Modal.Title>Registrar Pago</Modal.Title>
+        <Modal.Title>{isExchange ? "Registrar intercambio" : "Registrar Pago"}</Modal.Title>
       </Modal.Header>
       <Form onSubmit={handleSubmit}>
         <Modal.Body>
@@ -277,7 +351,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               </Form.Text>
             </Alert>
           )}
-          {daysOverdue > 0 && !alreadyPaid && (
+          {daysOverdue > 0 && !alreadyPaid && !isExchange && (
             <Alert variant="warning" className="small">
               <Form.Check
                 type="checkbox"
@@ -358,9 +432,12 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               required
             />
             <Form.Text className="text-muted">
-              El día en que pagaron, aunque el comprobante llegue después.
+              {isExchange
+                ? "El día del acuerdo, aunque lo cargues después."
+                : "El día en que pagaron, aunque el comprobante llegue después."}
             </Form.Text>
           </Form.Group>
+          {!isExchange && (
           <Form.Group className="mb-3">
             <Form.Label>Monto a Pagar</Form.Label>
             <Form.Control
@@ -378,25 +455,91 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               Saldo de este período: ${money(remainingAfterFee)}
             </Form.Text>
           </Form.Group>
+          )}
           
           <Form.Group className="mb-3">
             <Form.Label>Método de Pago</Form.Label>
             <Form.Select
               value={paymentData.method}
-              onChange={(e) => setPaymentData({
-                ...paymentData,
-                method: e.target.value
-              })}
+              onChange={(e) => {
+                setExchangeError("");
+                setPaymentData({
+                  ...paymentData,
+                  method: e.target.value
+                });
+              }}
               required
             >
               <option value="transferencia">Transferencia</option>
               <option value="efectivo">Efectivo</option>
               <option value="cheque">Cheque</option>
+              <option value="intercambio">Intercambio (sin plata)</option>
             </Form.Select>
           </Form.Group>
 
+          {isExchange && (
+            <Alert variant="info" className="small">
+              El inquilino no paga en efectivo ni transferencia. Estos meses quedan
+              <strong> PAGADOS</strong> por el intercambio y no suman en el total de Transacciones.
+              <Form.Group className="mt-3 mb-2">
+                <Form.Label>Qué se intercambió</Form.Label>
+                <Form.Control
+                  as="textarea"
+                  rows={2}
+                  maxLength={100}
+                  value={exchangeDescription}
+                  onChange={(e) => {
+                    setExchangeError("");
+                    setExchangeDescription(e.target.value);
+                  }}
+                  placeholder="Cochera por USD 10.000"
+                  required
+                />
+              </Form.Group>
+              <Form.Group className="mb-2">
+                <Form.Label>Meses que cubre</Form.Label>
+                <Form.Control
+                  type="number"
+                  min="1"
+                  max="36"
+                  value={exchangeMonths}
+                  onChange={(e) => {
+                    setExchangeError("");
+                    setExchangeMonths(e.target.value);
+                  }}
+                  required
+                  style={{ maxWidth: 120 }}
+                />
+                <Form.Text className="text-muted">
+                  Desde {monthLabel(period?.start_date)}. Cada mes queda cubierto por el saldo de hoy,
+                  impuestos incluidos. Si falta un impuesto o un índice, cargalo antes.
+                </Form.Text>
+              </Form.Group>
+              {exchangeError && <Alert variant="danger" className="py-2">{exchangeError}</Alert>}
+              {exchangeWindow.length > 0 && (
+                <ul className="mb-0">
+                  {exchangeWindow.map((row) => {
+                    const balance = Math.max(0, (row.total_amount || 0) - (row.amount_paid || 0));
+                    const closed = row.payment_status === "PAGADO" || row.payment_status === "CONTRATO_TERMINADO";
+                    return (
+                      <li key={row.id}>
+                        {monthLabel(row.start_date)} · ${money(balance)}
+                        {closed ? " · ya está cerrado" : ""}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {exchangeShort && (
+                <div className="text-danger mt-2">
+                  Desde este mes hay {fromHere.length} período(s) y pediste {monthsAsked}.
+                </div>
+              )}
+            </Alert>
+          )}
+
           <Form.Group className="mb-3">
-            <Form.Label>¿Quién cobró?</Form.Label>
+            <Form.Label>{isExchange ? "¿Quién recibió el intercambio?" : "¿Quién cobró?"}</Form.Label>
             <Form.Select
               value={paymentData.received_by}
               onChange={(e) => setPaymentData({
@@ -409,10 +552,13 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               <option value="INTERMEDIARIO">Yo / intermediario (después se lo paso al dueño)</option>
             </Form.Select>
             <Form.Text className="text-muted">
-              El método es cómo pagó el inquilino. Esto es quién tiene la plata.
+              {isExchange
+                ? "No hay plata para rendir. Queda asentado quién recibió lo que se intercambió."
+                : "El método es cómo pagó el inquilino. Esto es quién tiene la plata."}
             </Form.Text>
           </Form.Group>
           
+          {!isExchange && (
           <Form.Group className="mb-3">
             <Form.Label>Nota / referencia</Form.Label>
             <Form.Control
@@ -425,6 +571,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               placeholder="Comprobante, observación..."
             />
           </Form.Group>
+          )}
             </>
           )}
         </Modal.Body>
@@ -437,7 +584,9 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               ? "Guardando..."
               : alreadyPaid
                 ? "Marcar como ya cobrado"
-                : "Registrar Pago"}
+                : isExchange
+                  ? "Registrar intercambio"
+                  : "Registrar Pago"}
           </Button>
         </Modal.Footer>
       </Form>

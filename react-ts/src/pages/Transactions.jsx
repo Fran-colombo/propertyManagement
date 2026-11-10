@@ -129,6 +129,8 @@ const Transactions = () => {
         return <Badge bg="danger" className="d-flex align-items-center">{getPaymentMethodIcon(method)}Nota de crédito</Badge>;
       case "carga_inicial":
         return <Badge bg="dark" className="d-flex align-items-center">{getPaymentMethodIcon(method)}Carga inicial</Badge>;
+      case "intercambio":
+        return <Badge bg="info" className="d-flex align-items-center">{getPaymentMethodIcon(method)}Intercambio</Badge>;
       case "venta":
         return <Badge bg="warning" text="dark" className="d-flex align-items-center">{getPaymentMethodIcon(method)}Venta</Badge>;
       default:
@@ -166,6 +168,9 @@ const Transactions = () => {
       <div className="text-break" style={{ maxWidth: 280 }}>
         {isAdvance && <Badge bg="info" className="me-1">Adelanto</Badge>}
         {isCredit && <Badge bg="danger" className="me-1">Crédito</Badge>}
+        {String(method || "").toLowerCase() === "intercambio" && (
+          <Badge bg="info" className="me-1">Sin plata</Badge>
+        )}
         <span>{text || "—"}</span>
       </div>
     );
@@ -276,6 +281,9 @@ const Transactions = () => {
               </div>
             </Col>
           </Row>
+          <p className="text-muted small mb-0 mt-3">
+            Un intercambio se lista aparte y no suma en estos totales: no entró plata.
+          </p>
         </Card.Body>
       </Card>
       <Card className="mb-4">
@@ -345,6 +353,7 @@ const Transactions = () => {
                   <option value="cheque">Cheque</option>
                   <option value="nota_credito">Nota de crédito</option>
                   <option value="carga_inicial">Carga inicial</option>
+                  <option value="intercambio">Intercambio</option>
                   <option value="venta">Venta</option>
                 </Form.Select>
               </InputGroup>

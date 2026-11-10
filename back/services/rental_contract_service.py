@@ -609,6 +609,9 @@ class RentalContractService:
     def _is_historical_method(self, method) -> bool:
         return str(method or "").strip().lower() == "carga_inicial"
 
+    def _is_exchange_method(self, method) -> bool:
+        return str(method or "").strip().lower() == "intercambio"
+
     def _period_has_real_cash_ledger(self, period: ContractPeriod) -> bool:
         from models.transactions import Transaction
 
@@ -662,6 +665,46 @@ class RentalContractService:
                 break
         return chosen
 
+    def _keep_exchange_covered(self, period: ContractPeriod, total: float) -> None:
+        """A barter covers the month. A later rent edit stays covered and is not cash."""
+        from models.transactions import Transaction
+        from models.transaction_history import TransactionHistory
+
+        period.amount_paid = total
+        period.payment_status = PaymentStatusEnum.PAGADO
+        period.payment_method = "intercambio"
+        txs = (
+            self.db.query(Transaction)
+            .filter(Transaction.period_id == period.id)
+            .all()
+        )
+        positives = [
+            tx
+            for tx in txs
+            if (tx.amount or 0) > 0
+            and str(tx.method or "").strip().lower() == "intercambio"
+        ]
+        if len(positives) == 1:
+            positives[0].amount = total
+            positives[0].remaining_amount = 0
+        hists = (
+            self.db.query(TransactionHistory)
+            .filter(TransactionHistory.period_id == period.id)
+            .all()
+        )
+        hist_pos = [
+            hist
+            for hist in hists
+            if (hist.amount or 0) > 0
+            and str(hist.method or "").strip().lower() == "intercambio"
+        ]
+        if len(hist_pos) == 1:
+            hist_pos[0].amount = total
+        for hist in hists:
+            hist.period_total_amount = total
+            hist.period_amount_paid = total
+            hist.period_payment_status = PaymentStatusEnum.PAGADO.value
+
     def _sync_period_payment_after_rent_change(self, period: ContractPeriod) -> None:
         """Keep PAGADO/carga_inicial in sync without creating new transfers."""
         from models.transactions import Transaction
@@ -676,8 +719,12 @@ class RentalContractService:
         total = round(period.total_amount or 0, 2)
         method = str(period.payment_method or "").strip().lower()
         status = self._status_value(period.payment_status)
+        if self._is_exchange_method(method) and not self._period_has_real_cash_ledger(period):
+            self._keep_exchange_covered(period, total)
+            return
         historical = self._is_historical_method(method) or (
             status == PaymentStatusEnum.PAGADO.value
+            and not self._is_exchange_method(method)
             and not self._period_has_real_cash_ledger(period)
         )
 
