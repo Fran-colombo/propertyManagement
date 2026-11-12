@@ -30,6 +30,7 @@ from models.transaction_history import TransactionHistory  # noqa: F401
 from models.property_sale import PropertySale, PropertySalePayment  # noqa: F401
 from models.reminder_log import ReminderLog  # noqa: F401
 from models.app_setting import AppSetting  # noqa: F401
+from models.incoming_payment import IncomingPayment  # noqa: F401
 
 TABLE_LABELS = {
     "rental_contracts": "Contratos",
@@ -49,6 +50,7 @@ TABLE_LABELS = {
     "users": "Usuarios",
     "app_settings": "Configuración",
     "reminder_logs": "Recordatorios",
+    "incoming_payments": "Avisos de pago",
 }
 
 COLUMN_LABELS = {
@@ -57,6 +59,8 @@ COLUMN_LABELS = {
     "surname": "Apellido",
     "email": "Email",
     "phone": "Teléfono",
+    "cuit": "CUIT",
+    "payment_code": "Referencia",
     "direction": "Dirección",
     "floor": "Piso",
     "apartment": "Depto",
@@ -152,6 +156,26 @@ COLUMN_LABELS = {
 }
 
 SHORTCUTS = ("rental_contracts", "contract_periods")
+GRID_COLUMNS = {
+    "contract_periods": (
+        "start_date",
+        "end_date",
+        "due_date",
+        "total_amount",
+        "amount_paid",
+        "payment_status",
+        "payment_method",
+    ),
+    "transactions": ("date", "amount", "method", "notes"),
+}
+PAYMENT_METHOD_OPTIONS = (
+    "efectivo",
+    "transferencia",
+    "cheque",
+    "intercambio",
+    "carga_inicial",
+    "nota_credito",
+)
 HIDDEN_READ_COLUMNS = {"password"}
 SEARCH_RELATED_COLUMNS = (
     "name",
@@ -374,8 +398,25 @@ def _make_related_loader(db: Session):
     return load
 
 
+def _grid_label(row) -> str:
+    if isinstance(row, ContractPeriod):
+        contract = getattr(row, "contract", None)
+        tenant = getattr(contract, "tenant", None) if contract else None
+        who = (tenant.name if tenant else "") or "Sin inquilino"
+        where = contract_location_label(contract) if contract else ""
+        return " · ".join(part for part in (who, where) if part)
+    if isinstance(row, Transaction):
+        period = getattr(row, "period", None)
+        if period is not None:
+            return _grid_label(period)
+    return ""
+
+
 def _row_to_dict(model, row, loader=None) -> dict:
     data = {"_label": _row_label(row)}
+    grid = _grid_label(row)
+    if grid:
+        data["_grid_label"] = grid
     mapper = inspect(model)
     for column in mapper.columns:
         raw = getattr(row, column.name, None)
@@ -520,6 +561,8 @@ def _column_info(column) -> dict:
     options = _enum_options(column)
     if options:
         info["options"] = options
+    elif column.name in ("method", "payment_method"):
+        info["options"] = list(PAYMENT_METHOD_OPTIONS)
     return info
 
 
@@ -528,6 +571,13 @@ def list_tables() -> dict:
     tables = []
     for name, model in sorted(models.items(), key=lambda item: TABLE_LABELS.get(item[0], item[0])):
         columns = [_column_info(column) for column in inspect(model).columns]
+        visible = GRID_COLUMNS.get(name)
+        if visible:
+            order = {col_name: index for index, col_name in enumerate(visible)}
+            for column in columns:
+                if column["name"] not in order and not column["primary_key"]:
+                    column["hide_in_grid"] = True
+            columns.sort(key=lambda column: order.get(column["name"], 1000))
         pks = [col.name for col in _pk_columns(model)]
         tables.append(
             {
@@ -668,11 +718,69 @@ def create_row(db: Session, table: str, payload: dict) -> dict:
     return _row_to_dict(model, _find_row(db, model, str(getattr(row, pk.name))), _make_related_loader(db))
 
 
+def _sync_payment_method(db: Session, table: str, row, payload: dict) -> None:
+    """Caja reads transaction_history.method. Keep the period and both ledgers together."""
+    from models.contract_period import ContractPeriod
+    from models.transaction_history import TransactionHistory
+    from models.transactions import Transaction
+
+    if table == "transactions" and "method" in (payload or {}):
+        method = row.method
+        (
+            db.query(TransactionHistory)
+            .filter(TransactionHistory.transaction_id == row.id)
+            .update({TransactionHistory.method: method}, synchronize_session=False)
+        )
+        if row.period_id:
+            period = db.query(ContractPeriod).get(row.period_id)
+            if period:
+                period.payment_method = method
+        return
+
+    if table == "transaction_history" and "method" in (payload or {}):
+        method = row.method
+        if row.transaction_id:
+            tx = db.query(Transaction).get(row.transaction_id)
+            if tx:
+                tx.method = method
+        if row.period_id:
+            period = db.query(ContractPeriod).get(row.period_id)
+            if period:
+                period.payment_method = method
+        return
+
+    if table == "contract_periods" and "payment_method" in (payload or {}):
+        method = row.payment_method
+        (
+            db.query(Transaction)
+            .filter(
+                Transaction.period_id == row.id,
+                func_method_not_credit(Transaction.method),
+            )
+            .update({Transaction.method: method}, synchronize_session=False)
+        )
+        (
+            db.query(TransactionHistory)
+            .filter(
+                TransactionHistory.period_id == row.id,
+                func_method_not_credit(TransactionHistory.method),
+            )
+            .update({TransactionHistory.method: method}, synchronize_session=False)
+        )
+
+
+def func_method_not_credit(column):
+    from sqlalchemy import func
+
+    return func.lower(func.coalesce(column, "")) != "nota_credito"
+
+
 def update_row(db: Session, table: str, row_id: str, payload: dict) -> dict:
     model = _model(table)
     row = _find_row(db, model, row_id)
     _guard_last_admin(db, row, payload, deleting=False)
     _apply_payload(model, row, payload, creating=False)
+    _sync_payment_method(db, table, row, payload)
     db.commit()
     db.refresh(row)
     return _row_to_dict(model, _find_row(db, model, row_id), _make_related_loader(db))

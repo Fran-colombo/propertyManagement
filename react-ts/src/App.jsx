@@ -11,6 +11,7 @@ import Settings from "./pages/Settings";
 import ContractsTable from "./pages/Contracts";
 import AllContracts from "./pages/AllContracts";
 import Sysadmin from "./pages/Sysadmin";
+import Conciliar from "./pages/Conciliar";
 import AuthProvider from "../context/AuthProvider";
 import Login from "./pages/Login";
 import PrivateRoute from "../routes/PrivateRoute";
@@ -102,6 +103,16 @@ function App() {
               <PrivateRoute>
                 <Layout>
                   <Transactions />
+                </Layout>
+              </PrivateRoute>
+            }
+          />
+          <Route
+            path="/conciliar"
+            element={
+              <PrivateRoute>
+                <Layout>
+                  <Conciliar />
                 </Layout>
               </PrivateRoute>
             }

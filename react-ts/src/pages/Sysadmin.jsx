@@ -346,7 +346,7 @@ export default function Sysadmin() {
                 const id = pkValue(tableMeta, row);
                 return (
                   <tr key={String(id)}>
-                    <td className="text-break">{row._label || ""}</td>
+                    <td className="text-break">{row._grid_label || row._label || ""}</td>
                     {visibleColumns.map((col) => (
                       <td key={col.name} className="text-break">
                         {cellText(col, row)}

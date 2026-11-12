@@ -96,6 +96,7 @@ class ContractResponse(BaseModel):
     status: int
     notes: Optional[str] = None
     document_path: Optional[str] = None
+    payment_code: Optional[str] = None
     active_taxes: Optional[Dict[str, bool]] = None
     tgi_sync_error: Optional[str] = None
     
@@ -134,6 +135,7 @@ class ContractResponse(BaseModel):
             "fire_insurance_amount": getattr(db_contract, "fire_insurance_amount", None),
             "notes": db_contract.notes,
             "document_path": getattr(db_contract, "document_path", None),
+            "payment_code": getattr(db_contract, "payment_code", None),
             "active_taxes": {
                 'fire_insurance': db_contract.fire_insurance,
                 'api': db_contract.pays_api,

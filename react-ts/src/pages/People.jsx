@@ -97,7 +97,8 @@ const confirmDelete = (item) => {
         await updateTenant(data.id, {
           name: data.name,
           phone: data.phone,
-          email: data.email
+          email: data.email,
+          cuit: data.cuit || null,
         });
       } else {
         await updateAgency(data.id, {
@@ -115,11 +116,17 @@ const confirmDelete = (item) => {
   const getFields = () => {
     switch (activeTab) {
       case 'owners':
-      case 'tenants':
         return [
           { name: 'name', label: 'Nombre' },
           { name: 'phone', label: 'Teléfono' },
           { name: 'email', label: 'Email', type: 'email' }
+        ];
+      case 'tenants':
+        return [
+          { name: 'name', label: 'Nombre' },
+          { name: 'phone', label: 'Teléfono' },
+          { name: 'email', label: 'Email', type: 'email' },
+          { name: 'cuit', label: 'CUIT' }
         ];
       case 'agencies':
         return [
@@ -213,6 +220,12 @@ return (
                     <div className="d-flex align-items-start flex-wrap">
                       <span className="badge bg-light text-dark me-2">Email</span>
                       <span className="text-break-all">{item.email}</span>
+                    </div>
+                  )}
+                  {item.cuit && (
+                    <div className="d-flex align-items-center mt-1 flex-wrap">
+                      <span className="badge bg-light text-dark me-2">CUIT</span>
+                      <span>{item.cuit}</span>
                     </div>
                   )}
                 </div>

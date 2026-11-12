@@ -9,6 +9,7 @@ class Tenant(Base):
     name = Column(String)
     phone = Column(String)
     email = Column(String)
+    cuit = Column(String, nullable=True)
     status = Column(Integer, default=1)
     rental_contracts = relationship("RentalContract", back_populates="tenant")
     rental_contract = relationship(

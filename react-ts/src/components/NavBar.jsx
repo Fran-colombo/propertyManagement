@@ -36,7 +36,10 @@ export default function NavigationBar() {
   const path = location.pathname;
   const contractsOpen = path === "/contracts" || path === "/all-contracts";
   const cajaOpen =
-    path === "/transactions" || path === "/ingresos" || path === "/exportar";
+    path === "/transactions" ||
+    path === "/conciliar" ||
+    path === "/ingresos" ||
+    path === "/exportar";
 
   const links = (onSelect, { inOffcanvas = false } = {}) => (
     <>
@@ -121,6 +124,14 @@ export default function NavigationBar() {
           active={path === "/transactions"}
         >
           Transacciones
+        </NavDropdown.Item>
+        <NavDropdown.Item
+          as={Link}
+          to="/conciliar"
+          onClick={onSelect}
+          active={path === "/conciliar"}
+        >
+          Conciliar
         </NavDropdown.Item>
         <NavDropdown.Item as={Link} to="/ingresos" onClick={onSelect} active={path === "/ingresos"}>
           <GraphUp className="me-1" size={14} />

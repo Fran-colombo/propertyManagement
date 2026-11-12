@@ -6,7 +6,7 @@ from database import SessionLocal, init_db, UPLOADS_ROOT
 init_db()
 
 from services.rental_contract_service import RentalContractService
-from controllers import tenant_controller, user_controller, owner_controller, property_controller, rental_contract_controller, contract_period_controller, transaction_controller, garage_controller, real_agency_controller, index_controller, contract_history_controller, property_sale_controller, reports_controller, notification_controller, settings_controller, admin_controller
+from controllers import tenant_controller, user_controller, owner_controller, property_controller, rental_contract_controller, contract_period_controller, transaction_controller, garage_controller, real_agency_controller, index_controller, contract_history_controller, property_sale_controller, reports_controller, notification_controller, settings_controller, admin_controller, reconciliation_controller
 from scheduler_tasks import init_scheduler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -39,6 +39,7 @@ _default_origins = [
     "http://127.0.0.1:8081",
     "http://69.197.176.243:10046",
     "http://69.197.176.243:10047",
+    "http://69.197.176.243:10054",
 ]
 _extra = os.getenv("CORS_ORIGINS", "")
 allow_origins = [o.strip() for o in _extra.split(",") if o.strip()] or list(_default_origins)
@@ -72,6 +73,7 @@ app.include_router(reports_controller.router)
 app.include_router(notification_controller.router)
 app.include_router(settings_controller.router)
 app.include_router(admin_controller.router)
+app.include_router(reconciliation_controller.router)
 
 _uploads_root = os.path.abspath(UPLOADS_ROOT)
 os.makedirs(_uploads_root, exist_ok=True)

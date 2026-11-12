@@ -3,7 +3,7 @@ import { createTenant } from "../api/person"
 import FeedbackModal from "./FeedbackModal"
 
 export default function TenantModal({ onClose, onSave }) {
-  const [formData, setFormData] = useState({ name: "", phone: "", email: "" })
+  const [formData, setFormData] = useState({ name: "", phone: "", email: "", cuit: "" })
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [feedback, setFeedback] = useState(null)
@@ -106,6 +106,18 @@ export default function TenantModal({ onClose, onSave }) {
               placeholder="Ej: inquilino@email.com" 
               onChange={handleChange}
             />
+          </div>
+
+          <div className="mb-3">
+            <label htmlFor="tenantCuit" className="form-label">CUIT</label>
+            <input
+              id="tenantCuit"
+              className="form-control"
+              name="cuit"
+              placeholder="Ej: 27-34821139-6"
+              onChange={handleChange}
+            />
+            <div className="form-text">Sirve para reconocer la transferencia si el motivo queda en Varios.</div>
           </div>
         </div>
         

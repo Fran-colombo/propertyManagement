@@ -13,6 +13,43 @@ import TgiDebtPlanChoice from "../components/TgiDebtPlanChoice";
 import PeriodPaymentsModal from "../components/PeriodPaymentsModal";
 import { mediaUrl } from "../utils/mediaUrl";
 import { formatISODate, paymentSummary } from "../utils/paymentInfo";
+import { createPaymentLink } from "../api/reconciliation";
+
+function PaymentReference({ contract }) {
+  const [busy, setBusy] = useState(false);
+  if (!contract?.payment_code) return null;
+  const openLink = async () => {
+    setBusy(true);
+    try {
+      const data = await createPaymentLink(contract.id);
+      if (data?.url) window.open(data.url, "_blank", "noopener");
+      if (data && data.webhook === false) {
+        window.alert(
+          "El link se abrió. Para que el pago se cargue solo, el servidor necesita APP_PUBLIC_URL."
+        );
+      }
+    } catch (err) {
+      window.alert(err.message || "No se pudo armar el link");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="small text-muted">
+      Referencia <strong>{contract.payment_code}</strong>
+      <button
+        type="button"
+        className="btn btn-link btn-sm p-0 ms-2"
+        onClick={() => navigator.clipboard?.writeText(contract.payment_code)}
+      >
+        Copiar
+      </button>
+      <button type="button" className="btn btn-link btn-sm p-0 ms-2" onClick={openLink} disabled={busy}>
+        {busy ? "Armando..." : "Link de pago"}
+      </button>
+    </div>
+  );
+}
 
 function normalizeText(value) {
   return String(value || "")
@@ -399,6 +436,7 @@ const ContractsTable = () => {
                             {tenant.email}
                           </small>
                         )}
+                        <PaymentReference contract={period.contract} />
                       </div>
                       <span
                         className={`badge bg-${
@@ -512,6 +550,7 @@ const ContractsTable = () => {
                       <>
                         <div>{tenant.name}</div>
                         <small className="text-muted">{tenant.email}</small>
+                        <PaymentReference contract={period.contract} />
                       </>
                     ) : (
                       "Inquilino no disponible"

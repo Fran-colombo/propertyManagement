@@ -55,11 +55,13 @@ def init_db():
     from models.user_model import User  # noqa: F401
     from models.reminder_log import ReminderLog  # noqa: F401
     from models.app_setting import AppSetting  # noqa: F401
+    from models.incoming_payment import IncomingPayment  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _ensure_sqlite_columns()
     _relax_property_sales_property_id()
     _patch_period_due_dates()
+    _backfill_payment_codes()
 
 
 def _ensure_sqlite_columns():
@@ -90,6 +92,10 @@ def _ensure_sqlite_columns():
             "tgi_debt_plan": "TEXT",
             "api_amount": "FLOAT",
             "fire_insurance_amount": "FLOAT",
+            "payment_code": "TEXT",
+        },
+        "tenants": {
+            "cuit": "TEXT",
         },
         "contract_periods": {
             "termination_note": "TEXT",
@@ -336,6 +342,29 @@ def _relax_property_sales_property_id():
         conn.execute(text("DROP TABLE property_sales"))
         conn.execute(text("ALTER TABLE property_sales_new RENAME TO property_sales"))
     print(f"[db] property_sales rebuilt (backup: {backup})", flush=True)
+
+
+def _backfill_payment_codes():
+    from models.contract import RentalContract
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(RentalContract)
+            .filter(
+                (RentalContract.payment_code == None) | (RentalContract.payment_code == "")  # noqa: E711
+            )
+            .all()
+        )
+        for row in rows:
+            row.payment_code = f"ALQ-{row.id}"
+        if rows:
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        print(f"[db] payment-code backfill skipped: {e}", flush=True)
+    finally:
+        db.close()
 
 
 def _patch_period_due_dates():

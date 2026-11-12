@@ -1,5 +1,5 @@
 # DEMO stack — independent from production.
-# Production: docker-compose.yml (8080 / public 10046)
+# Production: docker-compose.yml (8080 / public 10054)
 # DEMO:       this file          (8081 / public 10047)
 #
 # Start: docker compose --env-file .env.demo -f docker-compose.demo.yml up -d --build

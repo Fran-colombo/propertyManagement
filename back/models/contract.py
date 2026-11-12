@@ -40,6 +40,7 @@ class RentalContract(Base):
     fire_insurance_amount = Column(Float, nullable=True)
     notes = Column(String, nullable=True)
     document_path = Column(String, nullable=True)
+    payment_code = Column(String, nullable=True)
     status=   Column(Integer, default=1)
 
     property = relationship("Property", back_populates="rental_contracts")

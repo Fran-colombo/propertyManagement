@@ -10,6 +10,7 @@ class TenantResponse(BaseModel):
     name: str
     email: Optional[str] = None
     phone: Optional[str] = None
+    cuit: Optional[str] = None
 
 class PropertySimpleResponse(BaseModel):
     id: int
@@ -40,6 +41,7 @@ class RentalContractSimpleResponse(BaseModel):
     pays_api: Optional[bool] = None
     fire_insurance: Optional[bool] = None
     document_path: Optional[str] = None
+    payment_code: Optional[str] = None
     garage_label: Optional[str] = None
     status: Optional[int] = None
     cancelled: bool = False
@@ -109,7 +111,8 @@ class ContractPeriodResponse(BaseModel):
                 'id': contract_obj.tenant.id,
                 'name': contract_obj.tenant.name,
                 'email': getattr(contract_obj.tenant, 'email', None),
-                'phone': getattr(contract_obj.tenant, 'phone', None)
+                'phone': getattr(contract_obj.tenant, 'phone', None),
+                'cuit': getattr(contract_obj.tenant, 'cuit', None),
             }
 
         agency_dict = None
@@ -140,6 +143,7 @@ class ContractPeriodResponse(BaseModel):
                 'pays_api': getattr(contract_obj, 'pays_api', False),
                 'fire_insurance': getattr(contract_obj, 'fire_insurance', False),
                 'document_path': getattr(contract_obj, 'document_path', None),
+                'payment_code': getattr(contract_obj, 'payment_code', None),
                 'garage_label': contract_location_label(contract_obj) if not property_dict else None,
                 'status': getattr(contract_obj, 'status', 1),
                 'cancelled': getattr(contract_obj, 'status', 1) == 0,

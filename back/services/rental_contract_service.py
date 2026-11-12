@@ -135,6 +135,7 @@ class RentalContractService:
 
             self.db.add(contract)
             self.db.flush()
+            self._assign_payment_code(contract)
             self._store_tgi_credentials(contract, contract.tgi_account, contract.tgi_code)
             self._validate_tgi(contract)
 
@@ -215,6 +216,7 @@ class RentalContractService:
             contract.garage = garage
             self.db.add(contract)
             self.db.flush()
+            self._assign_payment_code(contract)
             self._store_tgi_credentials(contract, contract.tgi_account, contract.tgi_code)
             self._validate_tgi(contract)
             self._generate_contract_periods(contract)
@@ -298,6 +300,10 @@ class RentalContractService:
                 )
 
         return garage
+
+    def _assign_payment_code(self, contract) -> None:
+        if not getattr(contract, "payment_code", None) and contract.id:
+            contract.payment_code = f"ALQ-{contract.id}"
 
     def _generate_contract_periods(self, contract):
         """One calendar month per period. First/last month is prorated if it is not a full month."""
