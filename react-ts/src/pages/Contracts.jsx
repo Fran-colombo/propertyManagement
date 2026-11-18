@@ -14,6 +14,7 @@ import PeriodPaymentsModal from "../components/PeriodPaymentsModal";
 import { mediaUrl } from "../utils/mediaUrl";
 import { formatISODate, paymentSummary } from "../utils/paymentInfo";
 import { createPaymentLink } from "../api/reconciliation";
+import { downloadExcelDocument, formatEsDate, formatMoney } from "../utils/exportTable";
 
 function PaymentReference({ contract }) {
   const [busy, setBusy] = useState(false);
@@ -124,6 +125,7 @@ const ContractsTable = () => {
   const [filterMonth, setFilterMonth] = useState(today.getMonth() + 1);
   const [showAllPending, setShowAllPending] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState("pending");
+  const [agencyTab, setAgencyTab] = useState("all");
   const [syncingTgiId, setSyncingTgiId] = useState(null);
   const [tgiPlan, setTgiPlan] = useState(null);
 
@@ -238,6 +240,82 @@ const ContractsTable = () => {
     );
   };
 
+  const exportVisiblePeriods = (rows) => {
+    const currencyOf = (period) => period.contract?.currency || "PESOS";
+    const money = (amount, period) => formatMoney(amount, currencyOf(period));
+    const overdue = (period) => {
+      const due = parseISODate(period.due_date);
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      return (
+        !!due &&
+        due < start &&
+        period.payment_status !== "PAGADO" &&
+        period.payment_status !== "CONTRATO_TERMINADO"
+      );
+    };
+    const tabLabel =
+      agencyTab === "withAgency"
+        ? "Con agencia"
+        : agencyTab === "withoutAgency"
+        ? "Sin agencia"
+        : "Todos";
+    const scope = showAllPending
+      ? "Todos los pendientes"
+      : `${MONTH_NAMES[filterMonth - 1]} ${filterYear} · ${
+          paymentFilter === "paid" ? "Pagados" : paymentFilter === "all" ? "Todos" : "Pendientes"
+        }`;
+    const who = tenantQuery.trim() ? ` · Inquilino: ${tenantQuery.trim()}` : "";
+    downloadExcelDocument({
+      filename: `periodos_filtrados_${fileDay()}.xls`,
+      title: "Períodos filtrados",
+      subtitle: `${scope} · ${tabLabel}${who}`,
+      sections: [
+        {
+          headers: [
+            "Inquilino",
+            "Dirección",
+            "Agencia",
+            "Período",
+            "Vencimiento",
+            "Monto base",
+            "Monto indexado",
+            "Impuestos",
+            "Total",
+            "Pagado",
+            "Estado",
+          ],
+          rows: rows.map((period) => {
+            const taxes = period.taxes || {};
+            const totalTaxes =
+              (taxes.epe || 0) + (taxes.tgi || 0) + (taxes.api || 0) + (taxes.fire_insurance || 0);
+            return [
+              period.contract?.tenant?.name || "Sin inquilino",
+              formatPropertyAddress(period.contract?.property, period.contract?.garage_label),
+              period.contract?.real_agency?.name || "—",
+              `${formatISODate(period.start_date)} - ${formatISODate(period.end_date)}`,
+              formatEsDate(period.due_date),
+              money(period.base_rent, period),
+              money(period.indexed_amount, period),
+              money(totalTaxes, period),
+              money(period.total_amount, period),
+              money(period.amount_paid, period),
+              overdue(period) ? "VENCIDO" : period.payment_status || "—",
+            ];
+          }),
+          emptyText: "No hay períodos con este filtro.",
+        },
+      ],
+    });
+  };
+
+  const fileDay = () => {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}${m}${day}`;
+  };
+
   const yearOptions = [];
   for (let y = today.getFullYear() - 2; y <= today.getFullYear() + 2; y++) {
     yearOptions.push(y);
@@ -247,6 +325,12 @@ const ContractsTable = () => {
 
   const displayedPeriods = getFilteredPeriods();
   const { withAgency, withoutAgency } = splitPeriodsByAgency(displayedPeriods);
+  const visiblePeriods =
+    agencyTab === "withAgency"
+      ? withAgency
+      : agencyTab === "withoutAgency"
+      ? withoutAgency
+      : displayedPeriods;
 
   const PeriodsTable = ({ periods: tablePeriods, title }) => {
     const renderPeriodActions = (period, stacked = false) => {
@@ -788,6 +872,15 @@ const ContractsTable = () => {
             onChange={(e) => setShowAllPending(e.target.checked)}
           />
         </Col>
+        <Col xs={12} md="auto" className="ms-md-auto">
+          <Button
+            variant="outline-primary"
+            onClick={() => exportVisiblePeriods(visiblePeriods)}
+            disabled={visiblePeriods.length === 0}
+          >
+            Exportar esta vista
+          </Button>
+        </Col>
       </Row>
 
       {!showAllPending && (
@@ -800,7 +893,11 @@ const ContractsTable = () => {
         </p>
       )}
 
-      <Tabs defaultActiveKey="all" className="mb-3 flex-nowrap">
+      <Tabs
+        activeKey={agencyTab}
+        onSelect={(key) => setAgencyTab(key || "all")}
+        className="mb-3 flex-nowrap"
+      >
         <Tab eventKey="all" title="Todos">
           {displayedPeriods.length > 0 ? (
             <PeriodsTable periods={displayedPeriods} title="Todos los períodos" />

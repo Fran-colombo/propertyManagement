@@ -488,11 +488,15 @@ export default function ExportPage() {
 
   const exportUnpaid = () =>
     run("unpaid", async () => {
-      const periods = (await getAllPendingPeriods()) || [];
+      const today = parseDay(todayIso());
+      const periods = ((await getAllPendingPeriods()) || []).filter((period) => {
+        const due = parseDay(period.due_date || period.end_date);
+        return due && today && due < today;
+      });
       downloadExcelDocument({
         filename: `periodos_impagos_${fileStamp()}.xls`,
         title: "Períodos impagos / vencidos",
-        subtitle: `Exportado el ${formatEsDate(todayIso())}`,
+        subtitle: `Vencidos al ${formatEsDate(todayIso())}`,
         sections: [
           {
             headers: [
@@ -518,7 +522,7 @@ export default function ExportPage() {
                 period.payment_status || "—",
               ];
             }),
-            emptyText: "No hay períodos impagos.",
+            emptyText: "No hay períodos vencidos.",
           },
         ],
       });
@@ -764,7 +768,7 @@ export default function ExportPage() {
             <Card.Body>
               <Card.Title>Períodos impagos / vencidos</Card.Title>
               <Card.Text className="text-muted small">
-                Lista operativa: inquilino, ubicación, mes, vencimiento, saldo y estado.
+                Períodos con vencimiento anterior a hoy: inquilino, ubicación, mes, saldo y estado.
               </Card.Text>
               <Button onClick={exportUnpaid} disabled={Boolean(busy)}>
                 {busy === "unpaid" ? "Generando..." : "Descargar impagos"}
