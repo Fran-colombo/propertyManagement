@@ -12,13 +12,46 @@ function todayISO() {
 }
 
 function addMonthsISO(iso, months) {
-  const [y, m, d] = iso.split("-").map(Number);
+  const [y, m, d] = String(iso || todayISO())
+    .slice(0, 10)
+    .split("-")
+    .map(Number);
   const date = new Date(y, m - 1 + months, d);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+    date.getDate()
+  ).padStart(2, "0")}`;
 }
 
 function round2(n) {
   return Math.round(Number(n || 0) * 100) / 100;
+}
+
+function newBlock(type = "serie") {
+  if (type === "adelanto") {
+    return {
+      id: `${Date.now()}-${Math.random()}`,
+      type: "adelanto",
+      amount: "",
+      due_date: todayISO(),
+      paid: true,
+    };
+  }
+  if (type === "puntual") {
+    return {
+      id: `${Date.now()}-${Math.random()}`,
+      type: "puntual",
+      amount: "",
+      due_date: todayISO(),
+      paid: false,
+    };
+  }
+  return {
+    id: `${Date.now()}-${Math.random()}`,
+    type: "serie",
+    amount: "",
+    count: "12",
+    first_due: todayISO(),
+  };
 }
 
 export default function SellPropertyModal({ show, onHide, property, garage, onSold }) {
@@ -37,10 +70,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
   const [totalAmount, setTotalAmount] = useState("");
   const [mode, setMode] = useState("contado");
   const [paidNow, setPaidNow] = useState(true);
-  const [advanceAmount, setAdvanceAmount] = useState("");
-  const [advanceDate, setAdvanceDate] = useState(todayISO());
-  const [advancePaid, setAdvancePaid] = useState(false);
-  const [cuotaCount, setCuotaCount] = useState("12");
+  const [blocks, setBlocks] = useState([newBlock("adelanto"), newBlock("serie")]);
   const [installments, setInstallments] = useState([]);
   const [method, setMethod] = useState("transferencia");
   const [receivedBy, setReceivedBy] = useState("DUENO");
@@ -60,10 +90,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     setTotalAmount("");
     setMode("contado");
     setPaidNow(true);
-    setAdvanceAmount("");
-    setAdvanceDate(todayISO());
-    setAdvancePaid(false);
-    setCuotaCount("12");
+    setBlocks([newBlock("adelanto"), newBlock("serie")]);
     setInstallments([]);
     setMethod("transferencia");
     setReceivedBy("DUENO");
@@ -80,13 +107,18 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     [installments]
   );
   const total = round2(totalAmount);
-  const advance = round2(advanceAmount);
-  const financed = Math.max(0, round2(total - advance));
-
-  useEffect(() => {
-    if (mode !== "cuotas") return;
-    setAdvanceDate((prev) => prev || saleDate);
-  }, [mode, saleDate]);
+  const blocksSum = useMemo(
+    () =>
+      round2(
+        blocks.reduce((acc, block) => {
+          if (block.type === "serie") {
+            return acc + round2(Number(block.amount) || 0) * Math.max(0, Number(block.count) || 0);
+          }
+          return acc + round2(Number(block.amount) || 0);
+        }, 0)
+      ),
+    [blocks]
+  );
 
   const handleCreateBuyer = async () => {
     if (!newBuyer.name.trim()) {
@@ -111,6 +143,62 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     }
   };
 
+  const updateBlock = (id, patch) => {
+    setBlocks((prev) => prev.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  };
+
+  const removeBlock = (id) => {
+    setBlocks((prev) => (prev.length <= 1 ? prev : prev.filter((row) => row.id !== id)));
+  };
+
+  const generatePlan = () => {
+    if (total <= 0) {
+      setError("Indicá el monto total de la venta.");
+      return;
+    }
+    const rows = [];
+    for (const block of blocks) {
+      if (block.type === "serie") {
+        const each = round2(block.amount);
+        const count = Math.max(0, Math.floor(Number(block.count) || 0));
+        if (each <= 0 || count <= 0 || !block.first_due) continue;
+        for (let i = 0; i < count; i += 1) {
+          rows.push({
+            due_date: addMonthsISO(block.first_due, i),
+            amount: String(each),
+            paid: false,
+            kind: "cuota",
+          });
+        }
+        continue;
+      }
+      const amount = round2(block.amount);
+      if (amount <= 0 || !block.due_date) continue;
+      rows.push({
+        due_date: block.due_date,
+        amount: String(amount),
+        paid: !!block.paid,
+        kind: block.type === "adelanto" ? "adelanto" : "cuota",
+      });
+    }
+    if (!rows.length) {
+      setError("Completá al menos un bloque del plan.");
+      setInstallments([]);
+      return;
+    }
+    const sum = round2(rows.reduce((acc, row) => acc + Number(row.amount), 0));
+    if (Math.abs(sum - total) > 0.05) {
+      setError(
+        `El plan suma ${sum.toLocaleString("es-AR", {
+          minimumFractionDigits: 2,
+        })} y el total es ${total.toLocaleString("es-AR", { minimumFractionDigits: 2 })}.`
+      );
+    } else {
+      setError("");
+    }
+    setInstallments(rows);
+  };
+
   const buildInstallments = () => {
     if (mode === "contado") {
       return [
@@ -122,26 +210,14 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
         },
       ];
     }
-    const rows = [];
-    if (advance > 0.009) {
-      rows.push({
-        due_date: advanceDate || saleDate,
-        amount: advance,
-        paid: !!advancePaid,
-        kind: "adelanto",
-      });
-    }
-    installments
+    return installments
       .filter((row) => row.due_date && Number(row.amount) > 0)
-      .forEach((row) => {
-        rows.push({
-          due_date: row.due_date,
-          amount: round2(row.amount),
-          paid: !!row.paid,
-          kind: "cuota",
-        });
-      });
-    return rows;
+      .map((row) => ({
+        due_date: row.due_date,
+        amount: round2(row.amount),
+        paid: !!row.paid,
+        kind: row.kind === "adelanto" ? "adelanto" : "cuota",
+      }));
   };
 
   const handleSubmit = async (e) => {
@@ -153,16 +229,12 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     }
     const rows = buildInstallments();
     if (!rows.length) {
-      setError("Indicá las cuotas.");
+      setError(mode === "cuotas" ? "Generá el plan de cuotas antes de guardar." : "Indicá las cuotas.");
       return;
     }
     const sum = round2(rows.reduce((acc, row) => acc + row.amount, 0));
-    if (advance > total + 0.009) {
-      setError("El adelanto no puede ser mayor al total.");
-      return;
-    }
     if (Math.abs(sum - total) > 0.05) {
-      setError(`El adelanto más las cuotas suman ${sum} y el total es ${total}.`);
+      setError(`Las cuotas suman ${sum} y el total es ${total}.`);
       return;
     }
     setSaving(true);
@@ -196,30 +268,6 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     } finally {
       setSaving(false);
     }
-  };
-
-  const splitEven = (count) => {
-    if (financed <= 0.009) {
-      setError("Indicá un total mayor al adelanto para generar cuotas.");
-      setInstallments([]);
-      return;
-    }
-    const n = Math.max(1, Number(count) || 1);
-    setCuotaCount(String(n));
-    const base = round2(financed / n);
-    const rows = [];
-    let acc = 0;
-    for (let i = 0; i < n; i += 1) {
-      const amount = i === n - 1 ? round2(financed - acc) : base;
-      acc = round2(acc + amount);
-      rows.push({
-        due_date: addMonthsISO(saleDate, i),
-        amount: String(amount),
-        paid: false,
-      });
-    }
-    setInstallments(rows);
-    setError("");
   };
 
   const moneyLabel = (amount) => {
@@ -267,8 +315,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                   ))}
                 </Form.Select>
                 <Form.Text className="text-muted">
-                  Si hay contrato vigente, seguís cobrando el alquiler para este dueño.
-                  Si está vacía, queda entregada.
+                  Si hay contrato vigente, seguís cobrando el alquiler para este dueño. Si está
+                  vacía, queda entregada.
                 </Form.Text>
               </Form.Group>
               <Alert variant="secondary" className="py-2">
@@ -317,8 +365,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                 required
               />
               <Form.Text className="text-muted">
-                Dejás de administrar: se da de baja el contrato si hay, y la propiedad
-                sale de la lista activa.
+                Dejás de administrar: se da de baja el contrato si hay, y la propiedad sale de la
+                lista activa.
               </Form.Text>
             </Form.Group>
           )}
@@ -362,7 +410,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
             <Form.Label>Forma de cobro</Form.Label>
             <Form.Select value={mode} onChange={(e) => setMode(e.target.value)}>
               <option value="contado">Contado (un pago)</option>
-              <option value="cuotas">En cuotas</option>
+              <option value="cuotas">Plan de cuotas</option>
             </Form.Select>
           </Form.Group>
           {mode === "contado" ? (
@@ -376,77 +424,144 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
             />
           ) : (
             <div className="mb-3">
-              <div className="border rounded p-3 mb-3">
-                <div className="fw-semibold mb-2">Adelanto pactado (opcional)</div>
-                <p className="small text-muted mb-2">
-                  No es una cuota. Se resta del total y el resto se parte en cuotas iguales.
-                </p>
-                <Row className="g-2 align-items-end">
-                  <Col md={4}>
-                    <Form.Label>Monto</Form.Label>
-                    <Form.Control
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={advanceAmount}
-                      onChange={(e) => setAdvanceAmount(e.target.value)}
-                    />
-                  </Col>
-                  <Col md={4}>
-                    <Form.Label>Fecha</Form.Label>
-                    <Form.Control
-                      type="date"
-                      value={advanceDate}
-                      onChange={(e) => setAdvanceDate(e.target.value)}
-                    />
-                  </Col>
-                  <Col md={4} className="d-flex align-items-center pb-2">
-                    <Form.Check
-                      type="checkbox"
-                      id="advance-paid"
-                      checked={advancePaid}
-                      onChange={(e) => setAdvancePaid(e.target.checked)}
-                      label="Ya está cobrado"
-                    />
-                  </Col>
-                </Row>
-              </div>
-              <div className="d-flex flex-wrap gap-2 align-items-end mb-2">
-                <Form.Group>
-                  <Form.Label className="mb-1">Cantidad de cuotas iguales</Form.Label>
-                  <Form.Control
-                    type="number"
-                    min="1"
-                    step="1"
-                    style={{ width: 90 }}
-                    value={cuotaCount}
-                    onChange={(e) => setCuotaCount(e.target.value)}
-                  />
-                </Form.Group>
-                <Button type="button" size="sm" variant="primary" onClick={() => splitEven(cuotaCount)}>
-                  Generar
+              <p className="small text-muted">
+                Armá el plan por bloques. Ejemplo: contado 25.000, un pago de 5.000 el 15/12 y
+                después 15 cuotas de 1.000 desde enero.
+              </p>
+              {blocks.map((block, index) => (
+                <div key={block.id} className="border rounded p-3 mb-2">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <Form.Select
+                      size="sm"
+                      style={{ maxWidth: 220 }}
+                      value={block.type}
+                      onChange={(e) => {
+                        const next = newBlock(e.target.value);
+                        next.id = block.id;
+                        if (e.target.value === "adelanto") next.paid = true;
+                        setBlocks((prev) => prev.map((row) => (row.id === block.id ? next : row)));
+                      }}
+                    >
+                      <option value="adelanto">Contado / adelanto</option>
+                      <option value="puntual">Pago puntual</option>
+                      <option value="serie">Serie mensual</option>
+                    </Form.Select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline-danger"
+                      disabled={blocks.length <= 1}
+                      onClick={() => removeBlock(block.id)}
+                    >
+                      Quitar
+                    </Button>
+                  </div>
+                  {block.type === "serie" ? (
+                    <Row className="g-2">
+                      <Col md={4}>
+                        <Form.Label className="small mb-1">Monto de cada cuota</Form.Label>
+                        <Form.Control
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={block.amount}
+                          onChange={(e) => updateBlock(block.id, { amount: e.target.value })}
+                        />
+                      </Col>
+                      <Col md={4}>
+                        <Form.Label className="small mb-1">Cantidad</Form.Label>
+                        <Form.Control
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={block.count}
+                          onChange={(e) => updateBlock(block.id, { count: e.target.value })}
+                        />
+                      </Col>
+                      <Col md={4}>
+                        <Form.Label className="small mb-1">Primera cuota</Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={block.first_due}
+                          onChange={(e) => updateBlock(block.id, { first_due: e.target.value })}
+                        />
+                      </Col>
+                    </Row>
+                  ) : (
+                    <Row className="g-2 align-items-end">
+                      <Col md={4}>
+                        <Form.Label className="small mb-1">Monto</Form.Label>
+                        <Form.Control
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={block.amount}
+                          onChange={(e) => updateBlock(block.id, { amount: e.target.value })}
+                        />
+                      </Col>
+                      <Col md={4}>
+                        <Form.Label className="small mb-1">Fecha</Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={block.due_date}
+                          onChange={(e) => updateBlock(block.id, { due_date: e.target.value })}
+                        />
+                      </Col>
+                      <Col md={4} className="pb-2">
+                        <Form.Check
+                          type="checkbox"
+                          id={`block-paid-${block.id}`}
+                          checked={!!block.paid}
+                          onChange={(e) => updateBlock(block.id, { paid: e.target.checked })}
+                          label="Ya está cobrado"
+                        />
+                      </Col>
+                    </Row>
+                  )}
+                  <div className="small text-muted mt-2">Bloque {index + 1}</div>
+                </div>
+              ))}
+              <div className="d-flex flex-wrap gap-2 mb-2">
+                <Button type="button" size="sm" variant="outline-primary" onClick={() => setBlocks((prev) => [...prev, newBlock("adelanto")])}>
+                  + Contado / adelanto
                 </Button>
-                <Button type="button" size="sm" variant="outline-secondary" onClick={() => splitEven(12)}>
-                  12
+                <Button type="button" size="sm" variant="outline-primary" onClick={() => setBlocks((prev) => [...prev, newBlock("puntual")])}>
+                  + Pago puntual
                 </Button>
-                <Button type="button" size="sm" variant="outline-secondary" onClick={() => splitEven(24)}>
-                  24
+                <Button type="button" size="sm" variant="outline-primary" onClick={() => setBlocks((prev) => [...prev, newBlock("serie")])}>
+                  + Serie mensual
                 </Button>
-                <Button type="button" size="sm" variant="outline-secondary" onClick={() => splitEven(36)}>
-                  36
+                <Button type="button" size="sm" variant="primary" onClick={generatePlan}>
+                  Generar plan
                 </Button>
               </div>
               <div className="small text-muted mb-2">
-                {advance > 0.009
-                  ? `Adelanto ${moneyLabel(advance)} + ${installments.length || Number(cuotaCount) || 0} cuotas de ~${moneyLabel(financed / Math.max(1, installments.length || Number(cuotaCount) || 1))} (saldo ${moneyLabel(financed)}).`
-                  : `${installments.length || Number(cuotaCount) || 0} cuotas de ~${moneyLabel(financed / Math.max(1, installments.length || Number(cuotaCount) || 1))}.`}
-                {" "}Suma cuotas: {moneyLabel(installmentSum)}.
+                Suma de bloques: {moneyLabel(blocksSum)}
+                {total > 0 ? ` · Total venta: ${moneyLabel(total)}` : ""}
+                {installments.length
+                  ? ` · Plan generado: ${installments.length} ítems · ${moneyLabel(installmentSum)}`
+                  : ""}
               </div>
               {installments.map((row, index) => (
-                <Row key={index} className="g-2 mb-2">
-                  <Col md={4}>
+                <Row key={`${row.due_date}-${index}`} className="g-2 mb-2">
+                  <Col md={3}>
+                    <Form.Select
+                      size="sm"
+                      value={row.kind || "cuota"}
+                      onChange={(e) => {
+                        const next = [...installments];
+                        next[index] = { ...row, kind: e.target.value };
+                        setInstallments(next);
+                      }}
+                    >
+                      <option value="adelanto">Adelanto</option>
+                      <option value="cuota">Cuota</option>
+                    </Form.Select>
+                  </Col>
+                  <Col md={3}>
                     <Form.Control
                       type="date"
+                      size="sm"
                       value={row.due_date}
                       onChange={(e) => {
                         const next = [...installments];
@@ -455,12 +570,12 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                       }}
                     />
                   </Col>
-                  <Col md={4}>
+                  <Col md={3}>
                     <Form.Control
                       type="number"
+                      size="sm"
                       min="0.01"
                       step="0.01"
-                      placeholder="Monto"
                       value={row.amount}
                       onChange={(e) => {
                         const next = [...installments];
@@ -469,7 +584,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                       }}
                     />
                   </Col>
-                  <Col md={3} className="d-flex align-items-center">
+                  <Col md={2} className="d-flex align-items-center">
                     <Form.Check
                       type="checkbox"
                       id={`inst-paid-${index}`}

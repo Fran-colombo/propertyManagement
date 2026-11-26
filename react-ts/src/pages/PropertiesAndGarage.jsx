@@ -781,7 +781,17 @@ const PropertiesAndGarages = () => {
                       <Dropdown.Toggle variant="outline-secondary" size="sm">
                         Más
                       </Dropdown.Toggle>
-                      <Dropdown.Menu popperConfig={{ strategy: "fixed" }}>
+                      <Dropdown.Menu
+                        renderOnMount
+                        popperConfig={{
+                          strategy: "fixed",
+                          modifiers: [
+                            { name: "computeStyles", options: { adaptive: false } },
+                            { name: "offset", options: { offset: [0, 4] } },
+                          ],
+                        }}
+                        style={{ zIndex: 2000 }}
+                      >
                         {contract?.document_path && (
                           <Dropdown.Item
                             href={mediaUrl(contract.document_path)}
@@ -882,7 +892,17 @@ const PropertiesAndGarages = () => {
                     <Dropdown.Toggle variant="outline-secondary" size="sm">
                       Más
                     </Dropdown.Toggle>
-                    <Dropdown.Menu popperConfig={{ strategy: "fixed" }}>
+                    <Dropdown.Menu
+                      renderOnMount
+                      popperConfig={{
+                        strategy: "fixed",
+                        modifiers: [
+                          { name: "computeStyles", options: { adaptive: false } },
+                          { name: "offset", options: { offset: [0, 4] } },
+                        ],
+                      }}
+                      style={{ zIndex: 2000 }}
+                    >
                       {garage.contract_document_path && (
                         <Dropdown.Item
                           href={mediaUrl(garage.contract_document_path)}

@@ -786,10 +786,59 @@ def update_row(db: Session, table: str, row_id: str, payload: dict) -> dict:
     return _row_to_dict(model, _find_row(db, model, row_id), _make_related_loader(db))
 
 
+def _restore_unit_after_sale_delete(db: Session, sale: PropertySale) -> None:
+    """Bring the unit back to Propiedades when its only sale is removed."""
+    if sale.property_id:
+        other = (
+            db.query(PropertySale)
+            .filter(
+                PropertySale.property_id == sale.property_id,
+                PropertySale.id != sale.id,
+            )
+            .first()
+        )
+        if other is None:
+            prop = (
+                db.query(Property)
+                .options(joinedload(Property.garages))
+                .filter(Property.id == sale.property_id)
+                .first()
+            )
+            if prop is not None:
+                if (prop.management_status or "").upper() == "SOLD_OUT":
+                    prop.management_status = "ACTIVE"
+                for garage in prop.garages or []:
+                    if garage.status == 0:
+                        garage.status = 1
+                    if (garage.management_status or "").upper() == "SOLD_OUT":
+                        garage.management_status = "ACTIVE"
+    if sale.garage_id:
+        other = (
+            db.query(PropertySale)
+            .filter(
+                PropertySale.garage_id == sale.garage_id,
+                PropertySale.id != sale.id,
+            )
+            .first()
+        )
+        if other is None:
+            garage = db.query(Garage).filter(Garage.id == sale.garage_id).first()
+            if garage is not None:
+                if (garage.management_status or "").upper() == "SOLD_OUT":
+                    garage.management_status = "ACTIVE"
+                if garage.status == 0:
+                    garage.status = 1
+
+
 def delete_row(db: Session, table: str, row_id: str) -> dict:
     model = _model(table)
     row = _find_row(db, model, row_id)
     _guard_last_admin(db, row, deleting=True)
+    if isinstance(row, PropertySale):
+        _restore_unit_after_sale_delete(db, row)
+        db.query(TransactionHistory).filter(TransactionHistory.sale_id == row.id).delete(
+            synchronize_session=False
+        )
     db.delete(row)
     db.commit()
     return {"ok": True, "id": row_id}

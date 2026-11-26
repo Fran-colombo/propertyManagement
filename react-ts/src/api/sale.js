@@ -60,3 +60,17 @@ export async function updateSaleInstallment(saleId, installmentId, data) {
     body: JSON.stringify(data),
   });
 }
+
+export async function addSaleInstallment(saleId, data) {
+  return await apiFetch(`/sales/${saleId}/installments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteSaleInstallment(saleId, installmentId) {
+  return await apiFetch(`/sales/${saleId}/installments/${installmentId}`, {
+    method: "DELETE",
+  });
+}

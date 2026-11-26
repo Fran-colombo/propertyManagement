@@ -36,8 +36,19 @@ class CollectSalePaymentDTO(BaseModel):
 
 class UpdateSaleInstallmentDTO(BaseModel):
     due_date: Optional[date] = None
+    amount: Optional[float] = Field(None, gt=0)
     move_to_end: bool = False
     reset_payment: bool = False
+    kind: Optional[str] = None
+
+
+class CreateSaleInstallmentDTO(BaseModel):
+    due_date: date
+    amount: float = Field(..., gt=0)
+    kind: Optional[str] = "cuota"
+    paid: bool = False
+    payment_method: str = "transferencia"
+    received_by: Optional[str] = "DUENO"
 
 
 class SaleInstallmentResponse(BaseModel):

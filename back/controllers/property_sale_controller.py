@@ -9,6 +9,7 @@ from controllers.rental_contract_controller import ALLOWED_CONTRACT_TYPES, CONTR
 from database import get_db
 from schemas.saleDTO import (
     CollectSalePaymentDTO,
+    CreateSaleInstallmentDTO,
     PaginatedSalesResponse,
     PropertySaleResponse,
     SalesCollectionSummary,
@@ -103,9 +104,43 @@ def update_installment(
         sale_id,
         installment_id,
         due_date=data.due_date,
+        amount=data.amount,
         move_to_end=data.move_to_end,
         reset_payment=data.reset_payment,
+        kind=data.kind,
     )
+
+
+@router.post(
+    "/{sale_id}/installments",
+    response_model=PropertySaleResponse,
+)
+def add_installment(
+    sale_id: int,
+    data: CreateSaleInstallmentDTO,
+    service: PropertySaleService = Depends(get_service),
+):
+    return service.add_installment(
+        sale_id,
+        due_date=data.due_date,
+        amount=data.amount,
+        kind=data.kind,
+        paid=data.paid,
+        payment_method=data.payment_method,
+        received_by=data.received_by,
+    )
+
+
+@router.delete(
+    "/{sale_id}/installments/{installment_id}",
+    response_model=PropertySaleResponse,
+)
+def delete_installment(
+    sale_id: int,
+    installment_id: int,
+    service: PropertySaleService = Depends(get_service),
+):
+    return service.delete_installment(sale_id, installment_id)
 
 
 @router.post(

@@ -559,19 +559,27 @@ class PropertySaleService:
     def get_sale(self, sale_id: int) -> PropertySaleResponse:
         return self._to_response(self._load_sale(sale_id))
 
+    def _sync_sale_total_from_installments(self, sale: PropertySale) -> None:
+        total = _round2(sum(_round2(inst.amount) for inst in sale.installments or []))
+        sale.total_amount = total
+        self._refresh_sale_status(sale)
+
     def update_installment_due_date(
         self,
         sale_id: int,
         installment_id: int,
         due_date: Optional[date] = None,
+        amount: Optional[float] = None,
         move_to_end: bool = False,
         reset_payment: bool = False,
+        kind: Optional[str] = None,
     ) -> PropertySaleResponse:
         sale = self._load_sale(sale_id)
         inst = next((i for i in sale.installments if i.id == installment_id), None)
         if not inst:
             raise HTTPException(status_code=404, detail="Cuota no encontrada")
 
+        changed = False
         if move_to_end:
             others = [
                 other.due_date
@@ -588,53 +596,151 @@ class PropertySaleService:
             due_date = max(others) + relativedelta(months=1)
             reset_payment = True
 
-        if due_date is None:
-            raise HTTPException(status_code=400, detail="Indicá el vencimiento")
+        current_kind = _normalize_kind(getattr(inst, "kind", None))
+        if kind is not None:
+            new_kind = _normalize_kind(kind)
+            if new_kind != current_kind:
+                inst.kind = new_kind
+                if new_kind == "adelanto" and not inst.notes:
+                    inst.notes = "Adelanto pactado"
+                current_kind = new_kind
+                changed = True
 
-        old = inst.due_date
-        old_iso = old.isoformat()
-        new_iso = due_date.isoformat()
-        kind = _normalize_kind(getattr(inst, "kind", None))
-        date_changed = due_date != old
+        if amount is not None:
+            new_amount = _round2(amount)
+            paid = _round2(inst.amount_paid or 0)
+            if new_amount + 0.009 < paid:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El monto no puede ser menor a lo ya cobrado (${paid:,.2f}).",
+                )
+            if abs(new_amount - _round2(inst.amount)) > 0.0001:
+                inst.amount = new_amount
+                changed = True
 
-        if date_changed:
-            inst.due_date = due_date
-            cuota_marker = f"Cuota vto {old_iso}"
-            rows = (
-                self.db.query(TransactionHistory)
-                .filter(TransactionHistory.sale_id == sale.id)
-                .all()
-            )
-            for row in rows:
-                notes = row.notes or ""
-                if kind == "adelanto":
-                    if row.period_due_date == old and "Adelanto pactado" in notes:
+        if due_date is not None:
+            old = inst.due_date
+            old_iso = old.isoformat() if old else ""
+            new_iso = due_date.isoformat()
+            date_changed = due_date != old
+            if date_changed:
+                inst.due_date = due_date
+                changed = True
+                cuota_marker = f"Cuota vto {old_iso}"
+                rows = (
+                    self.db.query(TransactionHistory)
+                    .filter(TransactionHistory.sale_id == sale.id)
+                    .all()
+                )
+                for row in rows:
+                    notes = row.notes or ""
+                    if current_kind == "adelanto":
+                        if row.period_due_date == old and "Adelanto pactado" in notes:
+                            row.period_due_date = due_date
+                            row.period_end_date = due_date
+                        continue
+                    if cuota_marker not in notes:
+                        continue
+                    if row.period_due_date == old:
                         row.period_due_date = due_date
                         row.period_end_date = due_date
-                    continue
-                if cuota_marker not in notes:
-                    continue
-                if row.period_due_date == old:
-                    row.period_due_date = due_date
-                    row.period_end_date = due_date
-                row.notes = notes.replace(cuota_marker, f"Cuota vto {new_iso}")
-            if inst.notes:
-                inst.notes = inst.notes.replace(cuota_marker, f"Cuota vto {new_iso}")
+                    row.notes = notes.replace(cuota_marker, f"Cuota vto {new_iso}")
+                if inst.notes:
+                    inst.notes = inst.notes.replace(cuota_marker, f"Cuota vto {new_iso}")
+        elif not move_to_end and amount is None and kind is None and not reset_payment:
+            raise HTTPException(status_code=400, detail="Indicá el vencimiento o el monto")
 
-        if reset_payment and kind != "adelanto":
+        if reset_payment and current_kind != "adelanto":
             self._clear_installment_payment(sale, inst)
+            changed = True
 
-        if not date_changed and not reset_payment:
+        if not changed and not reset_payment:
             return self._to_response(sale)
 
         try:
-            self._refresh_sale_status(sale)
+            self._sync_sale_total_from_installments(sale)
             self.db.commit()
         except Exception as e:
             self.db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"No se pudo actualizar el vencimiento: {e}",
+                detail=f"No se pudo actualizar la cuota: {e}",
+            )
+        return self._to_response(self._load_sale(sale.id))
+
+    def add_installment(
+        self,
+        sale_id: int,
+        *,
+        due_date: date,
+        amount: float,
+        kind: Optional[str] = "cuota",
+        paid: bool = False,
+        payment_method: str = "transferencia",
+        received_by: Optional[str] = "DUENO",
+    ) -> PropertySaleResponse:
+        sale = self._load_sale(sale_id)
+        new_amount = _round2(amount)
+        if new_amount <= 0:
+            raise HTTPException(status_code=400, detail="El monto tiene que ser mayor a 0")
+        row_kind = _normalize_kind(kind)
+        inst = PropertySalePayment(
+            sale_id=sale.id,
+            due_date=due_date,
+            amount=new_amount,
+            amount_paid=0.0,
+            kind=row_kind,
+            notes="Adelanto pactado" if row_kind == "adelanto" else None,
+        )
+        self.db.add(inst)
+        self.db.flush()
+        if paid:
+            method = (payment_method or "transferencia").strip().lower() or "transferencia"
+            receiver = normalize_received_by(received_by)
+            inst.amount_paid = new_amount
+            inst.paid_at = due_date
+            inst.method = method
+            inst.received_by = receiver
+            self._record_history(sale, inst, new_amount, due_date, method, receiver, sale.notes)
+        try:
+            self.db.refresh(sale)
+            self._sync_sale_total_from_installments(sale)
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"No se pudo agregar la cuota: {e}",
+            )
+        return self._to_response(self._load_sale(sale.id))
+
+    def delete_installment(self, sale_id: int, installment_id: int) -> PropertySaleResponse:
+        sale = self._load_sale(sale_id)
+        inst = next((i for i in sale.installments if i.id == installment_id), None)
+        if not inst:
+            raise HTTPException(status_code=404, detail="Cuota no encontrada")
+        if len(sale.installments) <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="La venta tiene que quedar con al menos una cuota.",
+            )
+        paid = _round2(inst.amount_paid or 0)
+        if paid > 0.009:
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede borrar una cuota con cobros. Primero dejala pendiente.",
+            )
+        self.db.delete(inst)
+        try:
+            self.db.flush()
+            self.db.refresh(sale)
+            self._sync_sale_total_from_installments(sale)
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"No se pudo borrar la cuota: {e}",
             )
         return self._to_response(self._load_sale(sale.id))
 

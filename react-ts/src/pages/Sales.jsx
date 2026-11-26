@@ -15,7 +15,14 @@ import {
   Table,
 } from "react-bootstrap";
 import { Calendar, Pencil, Search } from "react-bootstrap-icons";
-import { collectSaleInstallment, getSales, updateSaleInstallment, uploadSaleDocument } from "../api/sale";
+import {
+  addSaleInstallment,
+  collectSaleInstallment,
+  deleteSaleInstallment,
+  getSales,
+  updateSaleInstallment,
+  uploadSaleDocument,
+} from "../api/sale";
 import { mediaUrl } from "../utils/mediaUrl";
 import { updateProperty } from "../api/property";
 import FeedbackModal from "../components/FeedbackModal";
@@ -173,6 +180,13 @@ export default function Sales() {
   const [dueDateSavingId, setDueDateSavingId] = useState(null);
   const [dueDateError, setDueDateError] = useState("");
   const [editingDueId, setEditingDueId] = useState(null);
+  const [editingAmountId, setEditingAmountId] = useState(null);
+  const [newCuota, setNewCuota] = useState({
+    due_date: todayISO(),
+    amount: "",
+    kind: "cuota",
+  });
+  const [addingCuota, setAddingCuota] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -382,8 +396,8 @@ export default function Sales() {
       const payload = extra.move_to_end
         ? { move_to_end: true }
         : extra.reset_payment
-          ? { reset_payment: true }
-          : { due_date: dueDate };
+        ? { reset_payment: true }
+        : { due_date: dueDate };
       const updated = await updateSaleInstallment(cuotasSale.id, inst.id, payload);
       setCuotasSale(updated);
       setEditingDueId(null);
@@ -392,6 +406,73 @@ export default function Sales() {
       setDueDateError(err.message || "No se pudo cambiar el vencimiento");
     } finally {
       setDueDateSavingId(null);
+    }
+  };
+
+  const applyAmount = async (inst, rawAmount) => {
+    if (!cuotasSale || !inst) return;
+    const amount = Math.round(Number(rawAmount) * 100) / 100;
+    if (!amount || amount <= 0) {
+      setDueDateError("Indicá un monto mayor a 0.");
+      return;
+    }
+    if (Math.abs(amount - Number(inst.amount || 0)) < 0.009) {
+      setEditingAmountId(null);
+      return;
+    }
+    setDueDateSavingId(inst.id);
+    setDueDateError("");
+    try {
+      const updated = await updateSaleInstallment(cuotasSale.id, inst.id, { amount });
+      setCuotasSale(updated);
+      setEditingAmountId(null);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo cambiar el monto");
+    } finally {
+      setDueDateSavingId(null);
+    }
+  };
+
+  const removeCuota = async (inst) => {
+    if (!cuotasSale || !inst) return;
+    if (!window.confirm("¿Borrar esta cuota del plan?")) return;
+    setDueDateSavingId(inst.id);
+    setDueDateError("");
+    try {
+      const updated = await deleteSaleInstallment(cuotasSale.id, inst.id);
+      setCuotasSale(updated);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo borrar la cuota");
+    } finally {
+      setDueDateSavingId(null);
+    }
+  };
+
+  const submitNewCuota = async (e) => {
+    e.preventDefault();
+    if (!cuotasSale) return;
+    const amount = Math.round(Number(newCuota.amount) * 100) / 100;
+    if (!newCuota.due_date || !amount || amount <= 0) {
+      setDueDateError("Indicá fecha y monto de la cuota nueva.");
+      return;
+    }
+    setAddingCuota(true);
+    setDueDateError("");
+    try {
+      const updated = await addSaleInstallment(cuotasSale.id, {
+        due_date: newCuota.due_date,
+        amount,
+        kind: newCuota.kind || "cuota",
+      });
+      setCuotasSale(updated);
+      setNewCuota({ due_date: todayISO(), amount: "", kind: "cuota" });
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo agregar la cuota");
+    } finally {
+      setAddingCuota(false);
     }
   };
 
@@ -776,6 +857,7 @@ export default function Sales() {
           setPayTarget(null);
           setDueDateError("");
           setEditingDueId(null);
+          setEditingAmountId(null);
         }}
         size="lg"
         centered
@@ -790,14 +872,14 @@ export default function Sales() {
                 Comprador: {cuotasSale.buyer_name || "—"} · Total{" "}
                 {money(cuotasSale.total_amount, cuotasSale.currency)} · {statusBadge(cuotasSale.status)}
                 <br />
-                El número de cuota del recibo sigue el vencimiento. Si cargaste un mes de más, pasá esa cuota al final.
+                Podés cambiar vencimiento y monto. El total de la venta se actualiza con la suma de las cuotas.
               </p>
               {dueDateError && (
                 <Alert variant="danger" className="py-2" dismissible onClose={() => setDueDateError("")}>
                   {dueDateError}
                 </Alert>
               )}
-              <Table striped bordered hover size="sm" className="mb-0">
+              <Table striped bordered hover size="sm" className="mb-3">
                 <thead>
                   <tr>
                     <th>Tipo</th>
@@ -817,6 +899,10 @@ export default function Sales() {
                     const savingDue = dueDateSavingId === inst.id;
                     const lastCuota = isLastCuota(cuotasSale, inst);
                     const editing = editingDueId === inst.id;
+                    const editingAmount = editingAmountId === inst.id;
+                    const canDelete =
+                      Number(inst.amount_paid || 0) <= 0.009 &&
+                      (cuotasSale.installments || []).length > 1;
                     return (
                       <tr key={inst.id} className={overdue ? "table-danger" : ""}>
                         <td>{kindBadge(inst)}</td>
@@ -847,7 +933,10 @@ export default function Sales() {
                                 style={{ lineHeight: 1 }}
                                 disabled={!!dueDateSavingId}
                                 title="Cambiar vencimiento"
-                                onClick={() => setEditingDueId(inst.id)}
+                                onClick={() => {
+                                  setEditingAmountId(null);
+                                  setEditingDueId(inst.id);
+                                }}
                               >
                                 <Pencil size={12} />
                               </Button>
@@ -878,7 +967,45 @@ export default function Sales() {
                             </Button>
                           )}
                         </td>
-                        <td>{money(inst.amount, cuotasSale.currency)}</td>
+                        <td>
+                          {editingAmount ? (
+                            <Form.Control
+                              type="number"
+                              size="sm"
+                              min="0.01"
+                              step="0.01"
+                              autoFocus
+                              defaultValue={Number(inst.amount || 0)}
+                              disabled={!!dueDateSavingId}
+                              onBlur={(e) => applyAmount(inst, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  applyAmount(inst, e.target.value);
+                                }
+                                if (e.key === "Escape") setEditingAmountId(null);
+                              }}
+                            />
+                          ) : (
+                            <div className="d-flex align-items-center gap-1">
+                              <span>{money(inst.amount, cuotasSale.currency)}</span>
+                              <Button
+                                size="sm"
+                                variant="link"
+                                className="p-0 text-secondary"
+                                style={{ lineHeight: 1 }}
+                                disabled={!!dueDateSavingId}
+                                title="Cambiar monto"
+                                onClick={() => {
+                                  setEditingDueId(null);
+                                  setEditingAmountId(inst.id);
+                                }}
+                              >
+                                <Pencil size={12} />
+                              </Button>
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {money(inst.amount_paid, cuotasSale.currency)}
                           {inst.paid_at && Number(inst.amount_paid) > 0 && (
@@ -898,47 +1025,102 @@ export default function Sales() {
                           )}
                         </td>
                         <td>
-                          {pending ? (
-                            <Button
-                              size="sm"
-                              variant={overdue ? "danger" : "success"}
-                              onClick={() => openPay(cuotasSale, inst)}
-                            >
-                              Cobrar
-                            </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="outline-secondary"
-                              onClick={() => {
-                                try {
-                                  const dates = saleReceiptDates(cuotasSale, inst);
-                                  openCashReceiptPrint({
-                                      payerName: cuotasSale.buyer_name,
-                                      amount: inst.amount_paid || inst.amount,
-                                      currency: cuotasSale.currency,
-                                      concept: saleInstallmentConcept(cuotasSale, inst),
-                                      floor: cuotasSale.property_floor,
-                                      apartment: cuotasSale.property_apartment,
-                                      direction: cuotasSale.property_address || cuotasSale.property_direction,
-                                      garageLabel: saleGarageLabel(cuotasSale),
-                                      periodDate: dates.periodDate,
-                                      issuedAt: dates.issuedAt,
-                                    });
-                                } catch (err) {
-                                  window.alert(err.message || "No se pudo generar el comprobante.");
-                                }
-                              }}
-                            >
-                              Generar comprobante
-                            </Button>
-                          )}
+                          <div className="d-flex flex-column gap-1">
+                            {pending ? (
+                              <Button
+                                size="sm"
+                                variant={overdue ? "danger" : "success"}
+                                onClick={() => openPay(cuotasSale, inst)}
+                              >
+                                Cobrar
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline-secondary"
+                                onClick={() => {
+                                  try {
+                                    const dates = saleReceiptDates(cuotasSale, inst);
+                                    openCashReceiptPrint({
+                                        payerName: cuotasSale.buyer_name,
+                                        amount: inst.amount_paid || inst.amount,
+                                        currency: cuotasSale.currency,
+                                        concept: saleInstallmentConcept(cuotasSale, inst),
+                                        floor: cuotasSale.property_floor,
+                                        apartment: cuotasSale.property_apartment,
+                                        direction: cuotasSale.property_address || cuotasSale.property_direction,
+                                        garageLabel: saleGarageLabel(cuotasSale),
+                                        periodDate: dates.periodDate,
+                                        issuedAt: dates.issuedAt,
+                                      });
+                                  } catch (err) {
+                                    window.alert(err.message || "No se pudo generar el comprobante.");
+                                  }
+                                }}
+                              >
+                                Generar comprobante
+                              </Button>
+                            )}
+                            {canDelete && (
+                              <Button
+                                size="sm"
+                                variant="outline-danger"
+                                disabled={!!dueDateSavingId}
+                                onClick={() => removeCuota(inst)}
+                              >
+                                Borrar
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </Table>
+              <Form onSubmit={submitNewCuota} className="border rounded p-3">
+                <div className="fw-semibold mb-2">Agregar cuota</div>
+                <Row className="g-2 align-items-end">
+                  <Col md={3}>
+                    <Form.Label className="small mb-1">Tipo</Form.Label>
+                    <Form.Select
+                      size="sm"
+                      value={newCuota.kind}
+                      onChange={(e) => setNewCuota({ ...newCuota, kind: e.target.value })}
+                    >
+                      <option value="cuota">Cuota</option>
+                      <option value="adelanto">Adelanto</option>
+                    </Form.Select>
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label className="small mb-1">Vencimiento</Form.Label>
+                    <Form.Control
+                      type="date"
+                      size="sm"
+                      value={newCuota.due_date}
+                      onChange={(e) => setNewCuota({ ...newCuota, due_date: e.target.value })}
+                      required
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Form.Label className="small mb-1">Monto</Form.Label>
+                    <Form.Control
+                      type="number"
+                      size="sm"
+                      min="0.01"
+                      step="0.01"
+                      value={newCuota.amount}
+                      onChange={(e) => setNewCuota({ ...newCuota, amount: e.target.value })}
+                      required
+                    />
+                  </Col>
+                  <Col md={3}>
+                    <Button type="submit" size="sm" variant="primary" disabled={addingCuota}>
+                      {addingCuota ? "Agregando..." : "Agregar"}
+                    </Button>
+                  </Col>
+                </Row>
+              </Form>
             </>
           )}
         </Modal.Body>
@@ -948,6 +1130,8 @@ export default function Sales() {
             onClick={() => {
               setCuotasSale(null);
               setPayTarget(null);
+              setEditingDueId(null);
+              setEditingAmountId(null);
             }}
           >
             Cerrar
