@@ -1,0 +1,17 @@
+# Pegar al final de /root/apps/portfolio/portfolio/Caddyfile
+# NO reemplazar el archivo. NO tocar Clara, portfolio ni quincenas.
+# El nginx del frontend ya proxea /api/ y /uploads/ al backend.
+#
+# Recargar solo si validate sale bien:
+#   docker exec portfolio-caddy caddy validate --config /etc/caddy/Caddyfile
+#   docker exec portfolio-caddy caddy reload --config /etc/caddy/Caddyfile
+
+http://conkreto-propiedades.duckdns.org {
+	encode gzip
+	reverse_proxy propertyManager-frontend:80
+}
+
+conkreto-propiedades.duckdns.org {
+	encode gzip
+	reverse_proxy propertyManager-frontend:80
+}

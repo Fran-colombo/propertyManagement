@@ -1,6 +1,7 @@
-# Property Manager — host 8080 (el 80 del VPS ya está ocupado)
-# Panel VPS: Public 10054 -> Inner 8080
-# URL: http://69.197.176.243:10054
+# concKreto-propiedades detrás de portfolio-caddy (80/443). Sin ports públicos / sin NAT nuevo.
+# https://conkreto-propiedades.duckdns.org
+# Red de Caddy: docker inspect portfolio-caddy --format '{{range $k,$v := .NetworkSettings.Networks}}{{println $k}}{{end}}'
+# Si no es portfolio_default: CADDY_NETWORK=nombre docker compose up -d
 
 services:
   backend:
@@ -14,7 +15,11 @@ services:
       - ./properties_data:/app/properties_data
     environment:
       - PYTHONUNBUFFERED=1
-      # Mercado Pago avisa a Claraprop y Claraprop reenvía a este backend por la red Docker.
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://conkreto-propiedades.duckdns.org}
+      # Las personas entran por https://conkreto-propiedades.duckdns.org.
+      # Mercado Pago sigue avisando a Claraprop. No cambiar esto salvo que el aviso
+      # tenga que entrar directo a este dominio:
+      # APP_PUBLIC_URL=https://conkreto-propiedades.duckdns.org/api
       - APP_PUBLIC_URL=https://claraprop.com.ar/api
       # En .env, cuando el dueño lo pase: MP_ACCESS_TOKEN
       # Avisos diarios 9:00 ART — definir en .env:
@@ -40,15 +45,19 @@ services:
         VITE_API_URL: /api
     container_name: propertyManager-frontend
     restart: unless-stopped
-    ports:
-      - "8080:80"
+    expose:
+      - "80"
     depends_on:
       backend:
         condition: service_healthy
     networks:
       - propertyManager-net
+      - caddy
 
 networks:
   propertyManager-net:
     name: propertyManager-net
     driver: bridge
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:-portfolio_default}
