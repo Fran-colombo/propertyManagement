@@ -1,12 +1,9 @@
-# Pegar UNA sola vez al final de /root/apps/portfolio/portfolio/Caddyfile
-# NO reemplazar el archivo. NO tocar Clara, portfolio ni quincenas.
-# No agregar un bloque http:// aparte: Caddy ya atiende HTTP y lo redirige a HTTPS.
-#
-# Recargar solo si validate sale bien:
-#   docker exec portfolio-caddy caddy validate --config /etc/caddy/Caddyfile
-#   docker exec portfolio-caddy caddy reload --config /etc/caddy/Caddyfile
+# Un solo bloque, con las dos direcciones. No crear dos bloques separados:
+# eso dispara "ambiguous site definition" en este Caddyfile.
+# Pegar en /root/apps/portfolio/portfolio/Caddyfile reemplazando
+# cualquier bloque de conkreto-propiedades.
 
-conkreto-propiedades.duckdns.org {
+http://conkreto-propiedades.duckdns.org, https://conkreto-propiedades.duckdns.org {
 	encode gzip
 	reverse_proxy propertyManager-frontend:80
 }
