@@ -15,7 +15,7 @@ services:
       - ./properties_data:/app/properties_data
     environment:
       - PYTHONUNBUFFERED=1
-      - CORS_ORIGINS=${CORS_ORIGINS:-https://conkreto-propiedades.duckdns.org}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://conkreto-propiedades.duckdns.org,https://conkreto-propiedades.duckdns.org:10053}
       # Las personas entran por https://conkreto-propiedades.duckdns.org.
       # Mercado Pago sigue avisando a Claraprop. No cambiar esto salvo que el aviso
       # tenga que entrar directo a este dominio:

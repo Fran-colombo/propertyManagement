@@ -38,6 +38,7 @@ _default_origins = [
     "http://localhost:8081",
     "http://127.0.0.1:8081",
     "https://conkreto-propiedades.duckdns.org",
+    "https://conkreto-propiedades.duckdns.org:10053",
 ]
 _extra = os.getenv("CORS_ORIGINS", "")
 allow_origins = [o.strip() for o in _extra.split(",") if o.strip()] or list(_default_origins)
