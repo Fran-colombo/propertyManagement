@@ -12,6 +12,8 @@ class PropertySale(Base):
     seller_owner_id = Column(Integer, ForeignKey("owners.id"), nullable=True)
     buyer_owner_id = Column(Integer, ForeignKey("owners.id"), nullable=True)
     buyer_name = Column(String)
+    buyer_phone = Column(String, nullable=True)
+    buyer_email = Column(String, nullable=True)
     sale_date = Column(Date, nullable=False)
     currency = Column(String, default="PESOS")
     total_amount = Column(Float, nullable=False)

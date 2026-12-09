@@ -33,6 +33,7 @@ function statusLabel(status) {
 export const SALES_REPORT_HEADERS = [
   "Propiedad",
   "Comprador",
+  "Contacto",
   "Fecha de venta",
   "Moneda",
   "Total",
@@ -50,6 +51,7 @@ export function salesReportRow(sale) {
   return [
     sale.property_direction || "—",
     sale.buyer_name || "—",
+    [sale.buyer_phone, sale.buyer_email].filter(Boolean).join(" · ") || "—",
     formatEsDate(sale.sale_date) || "—",
     String(sale.currency || "").toUpperCase() === "DOLARES" ? "USD" : "$",
     formatMoney(sale.total_amount, sale.currency),

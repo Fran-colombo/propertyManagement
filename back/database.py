@@ -128,6 +128,8 @@ def _ensure_sqlite_columns():
         "property_sales": {
             "document_path": "TEXT",
             "garage_id": "INTEGER",
+            "buyer_phone": "TEXT",
+            "buyer_email": "TEXT",
         },
         "garages": {
             "management_status": "TEXT DEFAULT 'ACTIVE'",

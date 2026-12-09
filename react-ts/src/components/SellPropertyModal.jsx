@@ -63,6 +63,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
   const [keepManaging, setKeepManaging] = useState(true);
   const [buyerOwnerId, setBuyerOwnerId] = useState("");
   const [buyerName, setBuyerName] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
+  const [buyerEmail, setBuyerEmail] = useState("");
   const [newBuyer, setNewBuyer] = useState({ name: "", phone: "", email: "" });
   const [creatingBuyer, setCreatingBuyer] = useState(false);
   const [saleDate, setSaleDate] = useState(todayISO());
@@ -83,6 +85,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
     setKeepManaging(true);
     setBuyerOwnerId("");
     setBuyerName("");
+    setBuyerPhone("");
+    setBuyerEmail("");
     setNewBuyer({ name: "", phone: "", email: "" });
     setCreatingBuyer(false);
     setSaleDate(todayISO());
@@ -135,6 +139,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
       });
       setOwners((prev) => [...prev, created]);
       setBuyerOwnerId(String(created.id));
+      setBuyerPhone(newBuyer.phone || "");
+      setBuyerEmail(newBuyer.email || "");
       setNewBuyer({ name: "", phone: "", email: "" });
     } catch (err) {
       setError(err.message || "No se pudo crear el dueño.");
@@ -247,6 +253,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
         keep_managing: keepManaging,
         buyer_owner_id: keepManaging ? Number(buyerOwnerId) : null,
         buyer_name: keepManaging ? undefined : buyerName.trim(),
+        buyer_phone: buyerPhone.trim() || null,
+        buyer_email: buyerEmail.trim() || null,
         sale_date: saleDate,
         currency,
         total_amount: total,
@@ -304,7 +312,12 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                 <Form.Label>Comprador (dueño)</Form.Label>
                 <Form.Select
                   value={buyerOwnerId}
-                  onChange={(e) => setBuyerOwnerId(e.target.value)}
+                  onChange={(e) => {
+                    setBuyerOwnerId(e.target.value);
+                    const owner = owners.find((o) => String(o.id) === e.target.value);
+                    setBuyerPhone(owner?.phone || "");
+                    setBuyerEmail(owner?.email || "");
+                  }}
                   required
                 >
                   <option value="">Elegí un dueño</option>
@@ -370,6 +383,30 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
               </Form.Text>
             </Form.Group>
           )}
+          <Row>
+            <Col md={6}>
+              <Form.Group className="mb-3">
+                <Form.Label>Teléfono del comprador</Form.Label>
+                <Form.Control
+                  type="tel"
+                  value={buyerPhone}
+                  onChange={(e) => setBuyerPhone(e.target.value)}
+                  placeholder="341 555-1234"
+                />
+              </Form.Group>
+            </Col>
+            <Col md={6}>
+              <Form.Group className="mb-3">
+                <Form.Label>Email del comprador</Form.Label>
+                <Form.Control
+                  type="email"
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  placeholder="comprador@mail.com"
+                />
+              </Form.Group>
+            </Col>
+          </Row>
           <Row>
             <Col md={4}>
               <Form.Group className="mb-3">

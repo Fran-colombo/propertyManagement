@@ -82,6 +82,8 @@ COLUMN_LABELS = {
     "seller_owner_id": "Vendedor",
     "buyer_owner_id": "Comprador",
     "buyer_name": "Comprador",
+    "buyer_phone": "Teléfono comprador",
+    "buyer_email": "Email comprador",
     "transaction_id": "Transacción",
     "start_date": "Inicio",
     "end_date": "Fin",

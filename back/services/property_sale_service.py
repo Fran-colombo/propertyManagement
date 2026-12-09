@@ -88,6 +88,8 @@ class PropertySaleService:
             seller_name=seller.name if seller else None,
             buyer_owner_id=sale.buyer_owner_id,
             buyer_name=sale.buyer_name or (buyer.name if buyer else None),
+            buyer_phone=sale.buyer_phone or (buyer.phone if buyer else None),
+            buyer_email=sale.buyer_email or (buyer.email if buyer else None),
             sale_date=sale.sale_date,
             currency=normalize_currency(sale.currency),
             total_amount=total,
@@ -134,6 +136,15 @@ class PropertySaleService:
     def attach_document(self, sale_id: int, document_path: str) -> PropertySaleResponse:
         sale = self._load_sale(sale_id)
         sale.document_path = document_path
+        self.db.commit()
+        return self._to_response(self._load_sale(sale_id))
+
+    def update_buyer_contact(
+        self, sale_id: int, phone: Optional[str], email: Optional[str]
+    ) -> PropertySaleResponse:
+        sale = self._load_sale(sale_id)
+        sale.buyer_phone = (phone or "").strip() or None
+        sale.buyer_email = (email or "").strip() or None
         self.db.commit()
         return self._to_response(self._load_sale(sale_id))
 
@@ -386,6 +397,8 @@ class PropertySaleService:
             seller_owner_id=seller_owner_id,
             buyer_owner_id=buyer_owner.id if buyer_owner else None,
             buyer_name=buyer_name,
+            buyer_phone=(data.buyer_phone or "").strip() or None,
+            buyer_email=(data.buyer_email or "").strip() or None,
             sale_date=data.sale_date,
             currency=currency,
             total_amount=total,

@@ -13,6 +13,7 @@ from schemas.saleDTO import (
     PaginatedSalesResponse,
     PropertySaleResponse,
     SalesCollectionSummary,
+    UpdateBuyerContactDTO,
     UpdateSaleInstallmentDTO,
 )
 from services.property_sale_service import PropertySaleService
@@ -88,6 +89,15 @@ async def upload_sale_document(
     with open(os.path.join(CONTRACT_UPLOAD_DIR, stored_name), "wb") as f:
         f.write(data)
     return service.attach_document(sale_id, f"/uploads/contracts/{stored_name}")
+
+
+@router.patch("/{sale_id}/buyer-contact", response_model=PropertySaleResponse)
+def update_buyer_contact(
+    sale_id: int,
+    data: UpdateBuyerContactDTO,
+    service: PropertySaleService = Depends(get_service),
+):
+    return service.update_buyer_contact(sale_id, data.buyer_phone, data.buyer_email)
 
 
 @router.patch(

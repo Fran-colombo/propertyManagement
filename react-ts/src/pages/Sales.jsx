@@ -20,6 +20,7 @@ import {
   collectSaleInstallment,
   deleteSaleInstallment,
   getSales,
+  updateSaleBuyerContact,
   updateSaleInstallment,
   uploadSaleDocument,
 } from "../api/sale";
@@ -126,6 +127,40 @@ function isLastCuota(sale, inst) {
   return isoDay(inst?.due_date) >= last;
 }
 
+function whatsappUrl(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (!digits.startsWith("54")) digits = `549${digits.replace(/^0/, "")}`;
+  return `https://wa.me/${digits}`;
+}
+
+function BuyerContactLinks({ sale }) {
+  const phone = sale?.buyer_phone;
+  const email = sale?.buyer_email;
+  if (!phone && !email) return null;
+  const wa = whatsappUrl(phone);
+  return (
+    <div className="small">
+      {phone && (
+        <div>
+          <a href={`tel:${phone}`}>{phone}</a>
+          {wa && (
+            <>
+              {" · "}
+              <a href={wa} target="_blank" rel="noreferrer">WhatsApp</a>
+            </>
+          )}
+        </div>
+      )}
+      {email && (
+        <div>
+          <a href={`mailto:${email}`}>{email}</a>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function formatDueDay(value) {
   const day = isoDay(value);
   if (!day) return "—";
@@ -177,6 +212,10 @@ export default function Sales() {
   });
   const [addressError, setAddressError] = useState("");
   const [addressSaving, setAddressSaving] = useState(false);
+  const [contactSale, setContactSale] = useState(null);
+  const [contactForm, setContactForm] = useState({ buyer_phone: "", buyer_email: "" });
+  const [contactError, setContactError] = useState("");
+  const [contactSaving, setContactSaving] = useState(false);
   const [dueDateSavingId, setDueDateSavingId] = useState(null);
   const [dueDateError, setDueDateError] = useState("");
   const [editingDueId, setEditingDueId] = useState(null);
@@ -342,6 +381,34 @@ export default function Sales() {
       return;
     }
     await sendCollect({ reason: overpayReason, note: overpayNote.trim() });
+  };
+
+  const openContactEdit = (sale) => {
+    setContactSale(sale);
+    setContactError("");
+    setContactForm({
+      buyer_phone: sale.buyer_phone || "",
+      buyer_email: sale.buyer_email || "",
+    });
+  };
+
+  const submitContact = async (e) => {
+    e.preventDefault();
+    if (!contactSale) return;
+    setContactSaving(true);
+    setContactError("");
+    try {
+      await updateSaleBuyerContact(contactSale.id, {
+        buyer_phone: contactForm.buyer_phone.trim() || null,
+        buyer_email: contactForm.buyer_email.trim() || null,
+      });
+      setContactSale(null);
+      await load();
+    } catch (err) {
+      setContactError(err.message || "No se pudo guardar el contacto");
+    } finally {
+      setContactSaving(false);
+    }
   };
 
   const openAddressEdit = (sale) => {
@@ -717,7 +784,21 @@ export default function Sales() {
                       )}
                       {sale.property_direction}
                     </td>
-                    <td>{sale.buyer_name || "—"}</td>
+                    <td>
+                      {sale.buyer_name || "—"}
+                      <BuyerContactLinks sale={sale} />
+                      <div className="mt-1">
+                        <button
+                          type="button"
+                          className="btn p-0 border-0 bg-transparent text-secondary"
+                          style={{ fontSize: "0.72rem", lineHeight: 1.2 }}
+                          onClick={() => openContactEdit(sale)}
+                        >
+                          <Pencil size={11} className="me-1" />
+                          {sale.buyer_phone || sale.buyer_email ? "Editar contacto" : "Agregar contacto"}
+                        </button>
+                      </div>
+                    </td>
                     <td>{isDollars(sale.currency) ? "Dólares" : "Pesos"}</td>
                     <td>{money(sale.total_amount, sale.currency)}</td>
                     <td>{money(sale.amount_paid, sale.currency)}</td>
@@ -869,7 +950,9 @@ export default function Sales() {
           {cuotasSale && (
             <>
               <p className="small text-muted mb-3">
-                Comprador: {cuotasSale.buyer_name || "—"} · Total{" "}
+                Comprador: {cuotasSale.buyer_name || "—"}
+                {cuotasSale.buyer_phone ? ` · Tel. ${cuotasSale.buyer_phone}` : ""}
+                {cuotasSale.buyer_email ? ` · ${cuotasSale.buyer_email}` : ""} · Total{" "}
                 {money(cuotasSale.total_amount, cuotasSale.currency)} · {statusBadge(cuotasSale.status)}
                 <br />
                 Podés cambiar vencimiento y monto. El total de la venta se actualiza con la suma de las cuotas.
@@ -1266,6 +1349,46 @@ export default function Sales() {
             {saving ? "Guardando..." : "Confirmar"}
           </Button>
         </Modal.Footer>
+      </Modal>
+
+      <Modal show={!!contactSale} onHide={() => setContactSale(null)} centered>
+        <Form onSubmit={submitContact}>
+          <Modal.Header closeButton>
+            <Modal.Title>Contacto del comprador</Modal.Title>
+          </Modal.Header>
+          <Modal.Body>
+            <p className="small text-muted">
+              {contactSale?.buyer_name || "—"} · {contactSale?.property_direction}
+            </p>
+            {contactError && <Alert variant="danger" className="py-2">{contactError}</Alert>}
+            <Form.Group className="mb-3">
+              <Form.Label>Teléfono</Form.Label>
+              <Form.Control
+                type="tel"
+                value={contactForm.buyer_phone}
+                onChange={(e) => setContactForm({ ...contactForm, buyer_phone: e.target.value })}
+                placeholder="341 555-1234"
+              />
+            </Form.Group>
+            <Form.Group>
+              <Form.Label>Email</Form.Label>
+              <Form.Control
+                type="email"
+                value={contactForm.buyer_email}
+                onChange={(e) => setContactForm({ ...contactForm, buyer_email: e.target.value })}
+                placeholder="comprador@mail.com"
+              />
+            </Form.Group>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" onClick={() => setContactSale(null)} disabled={contactSaving}>
+              Cancelar
+            </Button>
+            <Button type="submit" variant="primary" disabled={contactSaving}>
+              {contactSaving ? "Guardando..." : "Guardar"}
+            </Button>
+          </Modal.Footer>
+        </Form>
       </Modal>
 
       <Modal

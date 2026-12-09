@@ -15,6 +15,8 @@ class SellPropertyDTO(BaseModel):
     keep_managing: bool = True
     buyer_owner_id: Optional[int] = None
     buyer_name: Optional[str] = None
+    buyer_phone: Optional[str] = None
+    buyer_email: Optional[str] = None
     sale_date: date
     currency: CurrencyEnum
     total_amount: float = Field(..., gt=0)
@@ -40,6 +42,11 @@ class UpdateSaleInstallmentDTO(BaseModel):
     move_to_end: bool = False
     reset_payment: bool = False
     kind: Optional[str] = None
+
+
+class UpdateBuyerContactDTO(BaseModel):
+    buyer_phone: Optional[str] = None
+    buyer_email: Optional[str] = None
 
 
 class CreateSaleInstallmentDTO(BaseModel):
@@ -78,6 +85,8 @@ class PropertySaleResponse(BaseModel):
     seller_name: Optional[str] = None
     buyer_owner_id: Optional[int] = None
     buyer_name: Optional[str] = None
+    buyer_phone: Optional[str] = None
+    buyer_email: Optional[str] = None
     sale_date: date
     currency: str
     total_amount: float
