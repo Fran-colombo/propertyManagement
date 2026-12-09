@@ -74,6 +74,10 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
   const [exchangeDescription, setExchangeDescription] = useState("");
   const [exchangeError, setExchangeError] = useState("");
   const [contractPeriods, setContractPeriods] = useState([]);
+  const [applyDiscount, setApplyDiscount] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState("");
+  const [discountNote, setDiscountNote] = useState("");
+  const [discountError, setDiscountError] = useState("");
 
   const dailyFee = round2(
     unpaidPrincipal * (Number(dailyRate) || 0) / 100 * daysOverdue
@@ -86,6 +90,8 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
   const remainingAfterFee = chargeLateFee
     ? round2(unpaidPrincipal + selectedFee)
     : remainingNow;
+  const discountValue = applyDiscount ? round2(Number(discountAmount) || 0) : 0;
+  const remainingToPay = Math.max(0, round2(remainingAfterFee - discountValue));
 
   useEffect(() => {
     if (!show) return;
@@ -114,6 +120,10 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
     setExchangeDescription("");
     setExchangeError("");
     setContractPeriods([]);
+    setApplyDiscount(false);
+    setDiscountAmount("");
+    setDiscountNote("");
+    setDiscountError("");
   }, [show]);
 
   const isExchange = paymentData.method === "intercambio" && !alreadyPaid;
@@ -136,10 +146,10 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
 
   useEffect(() => {
     if (!show) return;
-    setPaymentData((prev) => ({ ...prev, amount: remainingAfterFee }));
-  }, [show, chargeLateFee, feeMode, dailyRate, customFee, remainingAfterFee]);
+    setPaymentData((prev) => ({ ...prev, amount: remainingToPay }));
+  }, [show, chargeLateFee, feeMode, dailyRate, customFee, remainingToPay]);
 
-  const extra = round2((paymentData.amount || 0) - remainingAfterFee);
+  const extra = round2((paymentData.amount || 0) - remainingToPay);
   const isOverpay = extra > 0.009 && !isExchange;
   const monthsAsked = Math.max(1, Number(exchangeMonths) || 1);
   const fromHere = contractPeriods
@@ -169,7 +179,9 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
           ? "El período quedó PAGADO y no se registró una transferencia nueva."
           : exchange
             ? `Quedaron cubiertos ${payload.months} mes${payload.months === 1 ? "" : "es"}. No entra plata en efectivo ni transferencia.`
-            : "El pago se registró correctamente.",
+            : payload.discount_amount
+              ? `El pago se registró con un descuento de $${money(payload.discount_amount)} en este mes.`
+              : "El pago se registró correctamente.",
         amount: payload.amount,
         cashReceipt,
       });
@@ -206,6 +218,10 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
         payload.late_fee_amount = round2(Number(customFee) || 0);
       }
     }
+    if (discountValue > 0) {
+      payload.discount_amount = discountValue;
+      payload.discount_note = discountNote.trim();
+    }
     return payload;
   };
 
@@ -229,6 +245,21 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
       setExchangeError("");
       submitPayment(buildPayload(paymentData));
       return;
+    }
+    if (!alreadyPaid && applyDiscount) {
+      if (discountValue <= 0) {
+        setDiscountError("Cargá el monto del descuento.");
+        return;
+      }
+      if (discountValue > remainingAfterFee + 0.009) {
+        setDiscountError(`El descuento no puede superar el saldo del mes ($${money(remainingAfterFee)}).`);
+        return;
+      }
+      if (discountNote.trim().length < 3) {
+        setDiscountError("Indicá el motivo del descuento.");
+        return;
+      }
+      setDiscountError("");
     }
     if (!alreadyPaid && isOverpay) {
       setOverpayOpen(true);
@@ -438,6 +469,59 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
             </Form.Text>
           </Form.Group>
           {!isExchange && (
+          <Alert variant="success" className="small">
+            <Form.Check
+              type="checkbox"
+              id="apply-discount"
+              label="Hacer un descuento este mes"
+              checked={applyDiscount}
+              onChange={(e) => {
+                setDiscountError("");
+                setApplyDiscount(e.target.checked);
+              }}
+            />
+            <Form.Text className="text-muted d-block">
+              Baja el total solo de este período. Los otros meses no cambian.
+            </Form.Text>
+            {applyDiscount && (
+              <>
+                <Form.Group className="mt-2 mb-2">
+                  <Form.Label className="small mb-1">Monto del descuento</Form.Label>
+                  <Form.Control
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    max={remainingAfterFee}
+                    value={discountAmount}
+                    onChange={(e) => {
+                      setDiscountError("");
+                      setDiscountAmount(e.target.value);
+                    }}
+                    style={{ maxWidth: 200 }}
+                  />
+                </Form.Group>
+                <Form.Group className="mb-2">
+                  <Form.Label className="small mb-1">Motivo</Form.Label>
+                  <Form.Control
+                    type="text"
+                    value={discountNote}
+                    onChange={(e) => {
+                      setDiscountError("");
+                      setDiscountNote(e.target.value);
+                    }}
+                    placeholder="Pagó un arreglo de la canilla..."
+                  />
+                </Form.Group>
+                {discountError && <div className="text-danger mb-1">{discountError}</div>}
+                <div>
+                  Saldo ${money(remainingAfterFee)} − descuento ${money(discountValue)} ={" "}
+                  <strong>${money(remainingToPay)}</strong>
+                </div>
+              </>
+            )}
+          </Alert>
+          )}
+          {!isExchange && (
           <Form.Group className="mb-3">
             <Form.Label>Monto a Pagar</Form.Label>
             <Form.Control
@@ -447,12 +531,13 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
                 ...paymentData,
                 amount: parseFloat(e.target.value)
               })}
-              min="0.01"
+              min={applyDiscount && remainingToPay <= 0 ? "0" : "0.01"}
               step="0.01"
               required
             />
             <Form.Text className="text-muted">
-              Saldo de este período: ${money(remainingAfterFee)}
+              Saldo de este período: ${money(remainingToPay)}
+              {discountValue > 0 && " (con descuento)"}
             </Form.Text>
           </Form.Group>
           )}
@@ -600,7 +685,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
       </Modal.Header>
       <Modal.Body>
         <Alert variant="warning" className="small">
-          Saldo del período: ${money(remainingAfterFee)}
+          Saldo del período: ${money(remainingToPay)}
           <br />
           Monto cargado: ${money(paymentData.amount)}
           <br />

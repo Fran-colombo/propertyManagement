@@ -27,6 +27,8 @@ class PaymentData(BaseModel):
     late_fee_mode: Optional[str] = None
     late_fee_daily_rate: Optional[float] = Field(None, ge=0)
     late_fee_amount: Optional[float] = Field(None, ge=0)
+    discount_amount: Optional[float] = Field(None, ge=0)
+    discount_note: Optional[str] = None
     already_paid: bool = False
     payment_date: Optional[date] = None
 

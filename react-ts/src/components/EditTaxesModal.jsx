@@ -100,7 +100,8 @@ export default function EditTaxesModal({ show, onHide, period, onSave }) {
     (Number(taxData.api) || 0) +
     (Number(taxData.fire_insurance) || 0);
   const lateFee = Number(period?.late_fee_amount || 0);
-  const total = rent + taxSum + lateFee;
+  const discount = Number(period?.discount_amount || 0);
+  const total = Math.max(0, rent + taxSum + lateFee - discount);
 
   const setAmount = (field) => (e) => {
     setTaxData((prev) => ({

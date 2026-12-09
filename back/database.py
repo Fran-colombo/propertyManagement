@@ -102,6 +102,8 @@ def _ensure_sqlite_columns():
             "is_prorated": "BOOLEAN DEFAULT 0",
             "proration_note": "TEXT",
             "late_fee_amount": "FLOAT DEFAULT 0",
+            "discount_amount": "FLOAT DEFAULT 0",
+            "discount_note": "TEXT",
             "tgi_detail": "TEXT",
         },
         "contract_terminations": {

@@ -106,6 +106,8 @@ COLUMN_LABELS = {
     "fire_proof_amount": "Seguro incendio",
     "fire_insurance_amount": "Seguro incendio",
     "late_fee_amount": "Recargo",
+    "discount_amount": "Descuento",
+    "discount_note": "Motivo del descuento",
     "settlement_amount": "Acuerdo",
     "payment_status": "Estado",
     "period_payment_status": "Estado",

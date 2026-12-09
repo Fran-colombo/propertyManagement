@@ -87,6 +87,8 @@ class ContractPeriodResponse(BaseModel):
     proration_note: Optional[str] = None
     period_rent: Optional[float] = None
     late_fee_amount: Optional[float] = 0
+    discount_amount: Optional[float] = 0
+    discount_note: Optional[str] = None
     days_overdue: Optional[int] = 0
     tgi_detail: Optional[dict] = None
 
@@ -169,6 +171,8 @@ class ContractPeriodResponse(BaseModel):
         period_dict['proration_note'] = getattr(period, 'proration_note', None)
         period_dict['period_rent'] = period_rent(period)
         period_dict['late_fee_amount'] = getattr(period, 'late_fee_amount', 0) or 0
+        period_dict['discount_amount'] = getattr(period, 'discount_amount', 0) or 0
+        period_dict['discount_note'] = getattr(period, 'discount_note', None)
         period_dict['days_overdue'] = days_overdue(getattr(period, 'due_date', None))
         period_dict['tgi_detail'] = parse_tgi_detail(getattr(period, 'tgi_detail', None))
         status = getattr(period, 'payment_status', None)

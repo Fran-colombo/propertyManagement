@@ -576,6 +576,8 @@ const ContractsTable = () => {
                       ))}
                       {Number(period.late_fee_amount) > 0 &&
                         ` · Recargo $${Number(period.late_fee_amount).toLocaleString()}`}
+                      {Number(period.discount_amount) > 0 &&
+                        ` · Descuento $${Number(period.discount_amount).toLocaleString()}`}
                       {paymentSummary(period) && (
                         <div className="text-muted">{paymentSummary(period)}</div>
                       )}
@@ -717,6 +719,14 @@ const ContractsTable = () => {
                         <small className="text-muted">
                           Incluye recargo $
                           {Number(period.late_fee_amount).toLocaleString()}
+                        </small>
+                      </div>
+                    )}
+                    {Number(period.discount_amount) > 0 && (
+                      <div>
+                        <small className="text-success" title={period.discount_note || ""}>
+                          Con descuento $
+                          {Number(period.discount_amount).toLocaleString()}
                         </small>
                       </div>
                     )}

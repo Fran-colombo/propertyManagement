@@ -77,6 +77,27 @@ def _apply_late_fee_if_requested(
     return fee
 
 
+def _apply_discount_if_requested(
+    period: ContractPeriod, payment: PaymentData, discount: float
+) -> Optional[str]:
+    if discount <= 0:
+        return None
+    reason = (payment.discount_note or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="Indicá el motivo del descuento.")
+    remaining = max(0.0, (period.total_amount or 0) - (period.amount_paid or 0))
+    if discount > remaining + 0.009:
+        raise HTTPException(
+            status_code=400,
+            detail=f"El descuento (${discount:,.2f}) supera el saldo del mes (${remaining:,.2f}).",
+        )
+    period.discount_amount = round((period.discount_amount or 0) + discount, 2)
+    period.discount_note = _join_notes(period.discount_note, reason)
+    rent_base = period.indexed_amount if period.indexed_amount is not None else period.base_rent
+    period.total_amount = period_total(period, rent_base)
+    return f"Descuento ${discount:,.2f}: {reason}."
+
+
 def _join_notes(*parts: Optional[str]) -> Optional[str]:
     chunks = [p.strip() for p in parts if p and str(p).strip()]
     return " ".join(chunks) if chunks else None
@@ -212,12 +233,26 @@ def register_payment(period_id: int, payment: PaymentData, db: Session = Depends
     if _status_value(period.payment_status) == PaymentStatusEnum.PAGADO.value:
         raise HTTPException(status_code=400, detail="Este período ya está pagado")
 
-    if (payment.amount or 0) <= 0:
+    discount = round(float(payment.discount_amount or 0), 2)
+    if (payment.amount or 0) <= 0 and discount <= 0:
         raise HTTPException(status_code=400, detail="El monto debe ser mayor a 0")
 
     paid_on = _paid_on(payment)
     fee = _apply_late_fee_if_requested(period, payment, paid_on)
+    discount_line = _apply_discount_if_requested(period, payment, discount)
     remaining = max(0.0, (period.total_amount or 0) - (period.amount_paid or 0))
+
+    if (payment.amount or 0) <= 0:
+        if remaining > 0.009:
+            raise HTTPException(
+                status_code=400,
+                detail="El descuento no cubre todo el saldo. Cargá el monto que pagó.",
+            )
+        period.payment_status = _payment_status(period.amount_paid or 0, period.total_amount or 0)
+        period.payment_date = paid_on
+        period.payment_reference = _join_notes(payment.reference, discount_line)
+        db.commit()
+        return {"message": "Descuento aplicado. El mes quedó cubierto.", "remaining_amount": 0}
     extra = round(payment.amount - remaining, 2)
     reason = (payment.overpay_reason or "").strip().lower() or None
     extra_note = (payment.overpay_note or "").strip()
@@ -227,6 +262,7 @@ def register_payment(period_id: int, payment: PaymentData, db: Session = Depends
             reference,
             f"Recargo por atraso ${fee:,.2f} ({days_overdue(period.due_date, paid_on)} día(s)).",
         )
+    reference = _join_notes(reference, discount_line)
 
     receiver = payment.received_by
 

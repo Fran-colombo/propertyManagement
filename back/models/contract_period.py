@@ -37,6 +37,8 @@ class ContractPeriod(Base):
     is_prorated = Column(Boolean, default=False)
     proration_note = Column(String, nullable=True)
     late_fee_amount = Column(Float, default=0.0)
+    discount_amount = Column(Float, default=0.0)
+    discount_note = Column(String, nullable=True)
 
     transactions = relationship("Transaction", back_populates="period", cascade="all, delete-orphan")
     contract = relationship("RentalContract", back_populates="periods")

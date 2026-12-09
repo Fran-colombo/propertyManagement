@@ -54,11 +54,12 @@ def period_tax_total(period) -> float:
 
 
 def period_total(period, full_month_amount=None) -> float:
-    return (
+    gross = (
         period_rent(period, full_month_amount)
         + period_tax_total(period)
         + (getattr(period, "late_fee_amount", 0) or 0)
     )
+    return max(0.0, round(gross - (getattr(period, "discount_amount", 0) or 0), 2))
 
 
 DEFAULT_LATE_FEE_DAILY_PERCENT = 2.5
