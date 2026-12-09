@@ -130,8 +130,14 @@ function isLastCuota(sale, inst) {
 function whatsappUrl(phone) {
   let digits = String(phone || "").replace(/\D/g, "");
   if (!digits) return null;
-  if (!digits.startsWith("54")) digits = `549${digits.replace(/^0/, "")}`;
-  return `https://wa.me/${digits}`;
+  if (digits.startsWith("549")) return `https://wa.me/${digits}`;
+  if (digits.startsWith("54")) digits = digits.slice(2);
+  digits = digits.replace(/^0/, "");
+  if (digits.length === 12) {
+    const at = [3, 2, 4].find((p) => digits.slice(p, p + 2) === "15");
+    if (at !== undefined) digits = digits.slice(0, at) + digits.slice(at + 2);
+  }
+  return `https://wa.me/549${digits}`;
 }
 
 function BuyerContactLinks({ sale }) {
@@ -143,11 +149,11 @@ function BuyerContactLinks({ sale }) {
     <div className="small">
       {phone && (
         <div>
-          <a href={`tel:${phone}`}>{phone}</a>
+          <span className="user-select-all">{phone}</span>
           {wa && (
             <>
               {" · "}
-              <a href={wa} target="_blank" rel="noreferrer">WhatsApp</a>
+              <a href={wa} target="_blank" rel="noreferrer">Chat de WhatsApp</a>
             </>
           )}
         </div>
