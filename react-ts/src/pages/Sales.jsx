@@ -347,7 +347,12 @@ export default function Sales() {
       setPayTarget(null);
       setCuotasSale(updated);
       await load();
-      if (String(method).toLowerCase() === "efectivo") {
+      const methodNorm = String(method).toLowerCase();
+      if (
+        methodNorm === "efectivo" ||
+        methodNorm === "transferencia" ||
+        methodNorm === "cheque"
+      ) {
         const inst = (updated.installments || []).find((row) => row.id === target.inst.id) || target.inst;
         const remainingBefore = Number(target.inst.remaining || 0);
         const advanceAmount =

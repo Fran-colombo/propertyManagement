@@ -166,8 +166,12 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
     try {
       await onPay(period.id, payload);
       setOverpayOpen(false);
-      const cashReceipt = !alreadyPaid && payload.method === "efectivo";
       const exchange = payload.method === "intercambio";
+      const method = String(payload.method || "").toLowerCase();
+      const offerReceipt =
+        !alreadyPaid &&
+        !exchange &&
+        (method === "efectivo" || method === "transferencia" || method === "cheque");
       setFeedback({
         variant: "success",
         title: alreadyPaid
@@ -183,7 +187,8 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
               ? `El pago se registró con un descuento de $${money(payload.discount_amount)} en este mes.`
               : "El pago se registró correctamente.",
         amount: payload.amount,
-        cashReceipt,
+        paymentDate: payload.payment_date,
+        offerReceipt,
       });
     } catch (err) {
       setOverpayOpen(false);
@@ -307,7 +312,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
           title={feedback.title}
           message={feedback.message}
           onGenerateReceipt={
-            feedback.cashReceipt
+            feedback.offerReceipt
               ? async () => {
                   try {
                     const contractId = period?.contract?.id;
@@ -322,6 +327,7 @@ export default function PayPeriodModal({ show, onHide, period, onPay }) {
                       direction: period?.contract?.property?.direction,
                       garageLabel: period?.contract?.garage_label,
                       periodDate: period?.start_date,
+                      issuedAt: feedback.paymentDate || period?.start_date,
                     });
                   } catch (err) {
                     window.alert(err.message || "No se pudo generar el comprobante.");

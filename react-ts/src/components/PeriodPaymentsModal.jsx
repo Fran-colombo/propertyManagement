@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { Modal, Button, Table, Spinner, Alert, Badge, Form } from "react-bootstrap";
+import { getPeriodsByContract } from "../api/contract_period";
 import { getTransactionsByPeriod, updatePaymentDate } from "../api/transaction";
+import { openCashReceiptPrint, rentPeriodConcept } from "../utils/cashReceipt";
 import { formatISODate, paymentMethodLabel } from "../utils/paymentInfo";
+
+function canPrintReceipt(payment) {
+  const amount = Number(payment?.amount || 0);
+  if (amount <= 0.009) return false;
+  const method = String(payment?.method || "").toLowerCase();
+  return method === "efectivo" || method === "transferencia" || method === "cheque";
+}
 
 function money(n) {
   return Number(n || 0).toLocaleString("es-AR", {
@@ -23,6 +32,7 @@ export default function PeriodPaymentsModal({ show, onHide, period, onChanged })
   const [editDate, setEditDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [printingId, setPrintingId] = useState(null);
 
   const loadPayments = async (periodId, isCancelled = () => false) => {
     setLoading(true);
@@ -61,6 +71,33 @@ export default function PeriodPaymentsModal({ show, onHide, period, onChanged })
     setEditingId(payment.history_id);
     setEditDate(String(payment.date || "").slice(0, 10));
     setError(null);
+  };
+
+  const printReceipt = async (payment) => {
+    if (!period || !canPrintReceipt(payment)) return;
+    const rowId = payment.history_id || payment.id;
+    setPrintingId(rowId);
+    setError(null);
+    try {
+      const contractId = period?.contract?.id || period?.contract_id;
+      const periods = contractId ? await getPeriodsByContract(contractId) : [];
+      openCashReceiptPrint({
+        payerName: period?.contract?.tenant?.name || payment.tenant_name,
+        amount: payment.amount,
+        currency: period?.contract?.currency || payment.currency,
+        concept: rentPeriodConcept(periods.length ? periods : [period], period?.id),
+        floor: period?.contract?.property?.floor,
+        apartment: period?.contract?.property?.apartment,
+        direction: period?.contract?.property?.direction || payment.property_direction,
+        garageLabel: period?.contract?.garage_label,
+        periodDate: period?.start_date,
+        issuedAt: payment.date || period?.start_date,
+      });
+    } catch (err) {
+      setError(err.message || "No se pudo generar el comprobante.");
+    } finally {
+      setPrintingId(null);
+    }
   };
 
   const saveDate = async () => {
@@ -121,11 +158,14 @@ export default function PeriodPaymentsModal({ show, onHide, period, onChanged })
                   <th>Método</th>
                   <th>Cobró</th>
                   <th>Nota</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
-                {payments.map((p) => (
-                  <tr key={p.history_id || p.id}>
+                {payments.map((p) => {
+                  const rowId = p.history_id || p.id;
+                  return (
+                  <tr key={rowId}>
                     <td style={{ minWidth: 150 }}>
                       {editingId && editingId === p.history_id ? (
                         <>
@@ -194,8 +234,21 @@ export default function PeriodPaymentsModal({ show, onHide, period, onChanged })
                     <td>
                       <small>{p.notes || "—"}</small>
                     </td>
+                    <td>
+                      {canPrintReceipt(p) && (
+                        <Button
+                          size="sm"
+                          variant="outline-secondary"
+                          disabled={printingId === rowId}
+                          onClick={() => printReceipt(p)}
+                        >
+                          {printingId === rowId ? "Abriendo..." : "Comprobante"}
+                        </Button>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </Table>
           </div>
