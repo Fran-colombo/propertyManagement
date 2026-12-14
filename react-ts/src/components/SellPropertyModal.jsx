@@ -479,7 +479,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                         setBlocks((prev) => prev.map((row) => (row.id === block.id ? next : row)));
                       }}
                     >
-                      <option value="adelanto">Contado / cuota anticipo</option>
+                      <option value="adelanto">Contado / saldo anticipo</option>
                       <option value="puntual">Pago puntual</option>
                       <option value="serie">Serie mensual</option>
                     </Form.Select>
@@ -560,7 +560,7 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
               ))}
               <div className="d-flex flex-wrap gap-2 mb-2">
                 <Button type="button" size="sm" variant="outline-primary" onClick={() => setBlocks((prev) => [...prev, newBlock("adelanto")])}>
-                  + Contado / cuota anticipo
+                  + Contado / saldo anticipo
                 </Button>
                 <Button type="button" size="sm" variant="outline-primary" onClick={() => setBlocks((prev) => [...prev, newBlock("puntual")])}>
                   + Pago puntual
@@ -591,8 +591,8 @@ export default function SellPropertyModal({ show, onHide, property, garage, onSo
                         setInstallments(next);
                       }}
                     >
-                      <option value="adelanto">Cuota anticipo</option>
                       <option value="cuota">Cuota</option>
+                      <option value="adelanto">Saldo anticipo</option>
                     </Form.Select>
                   </Col>
                   <Col md={3}>

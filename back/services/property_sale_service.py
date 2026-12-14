@@ -39,6 +39,8 @@ def _normalize_kind(value) -> str:
     if text in (
         "adelanto",
         "anticipo",
+        "saldo_anticipo",
+        "saldo anticipo",
         "cuota_anticipo",
         "cuota anticipo",
         "advance",

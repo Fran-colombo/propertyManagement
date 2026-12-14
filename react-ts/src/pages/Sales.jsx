@@ -97,7 +97,7 @@ function nextPendingInstallment(sale) {
 }
 
 function kindBadge(inst) {
-  if (isAdvance(inst)) return <Badge bg="info">Cuota anticipo</Badge>;
+  if (isAdvance(inst)) return <Badge bg="info">Saldo anticipo</Badge>;
   return <Badge bg="light" text="dark">Cuota</Badge>;
 }
 
@@ -610,8 +610,8 @@ export default function Sales() {
     if (!cuotasSale) return;
     const label =
       months < 0
-        ? "Las cuotas pasan un mes atrás. Lo cobrado y la fecha real de pago se mantienen. Las cuotas anticipo no se mueven."
-        : "Las cuotas pasan un mes adelante. Lo cobrado y la fecha real de pago se mantienen. Las cuotas anticipo no se mueven.";
+        ? "Las cuotas pasan un mes atrás. Lo cobrado y la fecha real de pago se mantienen. Los saldos anticipo no se mueven."
+        : "Las cuotas pasan un mes adelante. Lo cobrado y la fecha real de pago se mantienen. Los saldos anticipo no se mueven.";
     if (!window.confirm(label)) return;
     setShiftingPlan(true);
     setDueDateError("");
@@ -1102,7 +1102,7 @@ export default function Sales() {
                   Mes adelante
                 </Button>
                 <span className="small text-muted align-self-center">
-                  Corre el plan un mes. Las cuotas anticipo no se mueven.
+                  Corre el plan un mes. Los saldos anticipo no se mueven.
                 </span>
               </div>
               {dueDateError && (
@@ -1147,8 +1147,8 @@ export default function Sales() {
                             onChange={(e) => applyKind(inst, e.target.value)}
                             aria-label="Tipo de ítem"
                           >
-                            <option value="adelanto">Cuota anticipo</option>
                             <option value="cuota">Cuota</option>
+                            <option value="adelanto">Saldo anticipo</option>
                           </Form.Select>
                         </td>
                         <td>
@@ -1415,7 +1415,7 @@ export default function Sales() {
                       onChange={(e) => setNewCuota({ ...newCuota, kind: e.target.value })}
                     >
                       <option value="cuota">Cuota</option>
-                      <option value="adelanto">Cuota anticipo</option>
+                      <option value="adelanto">Saldo anticipo</option>
                     </Form.Select>
                   </Col>
                   <Col md={3}>
@@ -1469,13 +1469,13 @@ export default function Sales() {
         <Form onSubmit={submitPay}>
           <Modal.Header closeButton>
             <Modal.Title>
-              {payTarget && isAdvance(payTarget.inst) ? "Cobrar cuota anticipo" : "Cobrar cuota"}
+              {payTarget && isAdvance(payTarget.inst) ? "Cobrar saldo anticipo" : "Cobrar cuota"}
             </Modal.Title>
           </Modal.Header>
           <Modal.Body>
             <p className="small text-muted">
               {payTarget?.sale?.property_direction} ·{" "}
-              {payTarget && isAdvance(payTarget.inst) ? "cuota anticipo" : "cuota"} · saldo{" "}
+              {payTarget && isAdvance(payTarget.inst) ? "saldo anticipo" : "cuota"} · saldo{" "}
               {money(payTarget?.inst?.remaining, payTarget?.sale?.currency)}
             </p>
             <Form.Group className="mb-3">
