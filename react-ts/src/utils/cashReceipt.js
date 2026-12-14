@@ -91,16 +91,62 @@ export function buildClientReceiptText(data = {}) {
   ].join("\n");
 }
 
-export function saleInstallmentConcept(sale, installment) {
+export function saleInstallmentConcept(sale, installment, opts = {}) {
   const kind = String(installment?.kind || "cuota").toLowerCase();
-  if (kind === "adelanto") return "pago de adelanto pactado";
-  const cuotas = (sale?.installments || []).filter(
-    (row) => String(row.kind || "cuota").toLowerCase() !== "adelanto"
+  const currency = opts.currency || sale?.currency;
+  let base = "pago de cuota";
+  if (kind === "adelanto") {
+    base = "pago de adelanto pactado";
+  } else {
+    const cuotas = (sale?.installments || []).filter(
+      (row) => String(row.kind || "cuota").toLowerCase() !== "adelanto"
+    );
+    const index = cuotas.findIndex((row) => row.id === installment?.id);
+    const n = index >= 0 ? index + 1 : 1;
+    const total = Math.max(cuotas.length, 1);
+    base = `pago de cuota ${n}/${total}`;
+  }
+  const advance = Math.round(Number(opts.advanceAmount || 0) * 100) / 100;
+  if (advance <= 0.009) return base;
+  const cuotaPart = Math.round(Number(opts.cuotaAmount || 0) * 100) / 100;
+  if (cuotaPart > 0.009) {
+    return `${base} por ${formatMoney(cuotaPart, currency)} y adelanto de ${formatMoney(advance, currency)} para la próxima cuota`;
+  }
+  return `${base} y adelanto de ${formatMoney(advance, currency)} para la próxima cuota`;
+}
+
+/** Parse "Incluye adelanto de $3.00 a las siguientes." from installment notes. */
+export function saleAdvanceFromNotes(notes) {
+  const match = String(notes || "").match(
+    /Incluye adelanto de \$?([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})|[0-9]+(?:\.[0-9]{2})?)/i
   );
-  const index = cuotas.findIndex((row) => row.id === installment?.id);
-  const n = index >= 0 ? index + 1 : 1;
-  const total = Math.max(cuotas.length, 1);
-  return `pago de cuota ${n}/${total}`;
+  if (!match) return 0;
+  return Math.round(parseFloat(match[1].replace(/,/g, "")) * 100) / 100 || 0;
+}
+
+/** Amount and concept for a sale cash receipt, including overpay applied as adelanto. */
+export function saleCashReceiptFields(sale, installment, opts = {}) {
+  const currency = opts.currency || sale?.currency;
+  const advance =
+    opts.advanceAmount != null
+      ? Math.round(Number(opts.advanceAmount) * 100) / 100
+      : saleAdvanceFromNotes(installment?.notes);
+  const cuotaAmount =
+    opts.cuotaAmount != null
+      ? Math.round(Number(opts.cuotaAmount) * 100) / 100
+      : Math.round(Number(installment?.amount_paid || installment?.amount || 0) * 100) / 100;
+  const total =
+    opts.amount != null
+      ? Math.round(Number(opts.amount) * 100) / 100
+      : Math.round((cuotaAmount + Math.max(0, advance)) * 100) / 100;
+  return {
+    amount: total,
+    concept: saleInstallmentConcept(sale, installment, {
+      currency,
+      cuotaAmount,
+      advanceAmount: advance,
+    }),
+  };
 }
 
 /** Receipt is dated on the day it was paid; the "mes" line follows the cuota due date. */

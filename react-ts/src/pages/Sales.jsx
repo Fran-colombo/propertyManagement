@@ -30,7 +30,7 @@ import { updateProperty } from "../api/property";
 import FeedbackModal from "../components/FeedbackModal";
 import {
   openCashReceiptPrint,
-  saleInstallmentConcept,
+  saleCashReceiptFields,
   saleReceiptDates,
 } from "../utils/cashReceipt";
 import { downloadSalesReport, fetchAllSales } from "../utils/salesExport";
@@ -349,11 +349,29 @@ export default function Sales() {
       await load();
       if (String(method).toLowerCase() === "efectivo") {
         const inst = (updated.installments || []).find((row) => row.id === target.inst.id) || target.inst;
+        const remainingBefore = Number(target.inst.remaining || 0);
+        const advanceAmount =
+          overpay?.reason === "adelanto"
+            ? Math.round((amount - remainingBefore) * 100) / 100
+            : 0;
+        const cuotaAmount =
+          advanceAmount > 0.009
+            ? Math.round(remainingBefore * 100) / 100
+            : Math.round(Number(inst.amount_paid || amount) * 100) / 100;
         setFeedback({
           variant: "success",
           title: "Pago registrado",
-          message: "El cobro se registró correctamente.",
-          receipt: { sale: updated, inst, amount },
+          message:
+            advanceAmount > 0.009
+              ? `Se cobraron ${amount}. ${cuotaAmount} a esta cuota y ${advanceAmount} de adelanto a la próxima.`
+              : "El cobro se registró correctamente.",
+          receipt: {
+            sale: updated,
+            inst,
+            amount,
+            cuotaAmount,
+            advanceAmount: advanceAmount > 0.009 ? advanceAmount : 0,
+          },
         });
       }
     } catch (err) {
@@ -1314,11 +1332,12 @@ export default function Sales() {
                                 onClick={() => {
                                   try {
                                     const dates = saleReceiptDates(cuotasSale, inst);
+                                    const fields = saleCashReceiptFields(cuotasSale, inst);
                                     openCashReceiptPrint({
                                         payerName: cuotasSale.buyer_name,
-                                        amount: inst.amount_paid || inst.amount,
+                                        amount: fields.amount,
                                         currency: cuotasSale.currency,
-                                        concept: saleInstallmentConcept(cuotasSale, inst),
+                                        concept: fields.concept,
                                         floor: cuotasSale.property_floor,
                                         apartment: cuotasSale.property_apartment,
                                         direction: cuotasSale.property_address || cuotasSale.property_direction,
@@ -1650,13 +1669,18 @@ export default function Sales() {
         onGenerateReceipt={
           feedback?.receipt
             ? () => {
-                const { sale, inst, amount } = feedback.receipt;
+                const { sale, inst, amount, cuotaAmount, advanceAmount } = feedback.receipt;
                 const dates = saleReceiptDates(sale, inst);
+                const fields = saleCashReceiptFields(sale, inst, {
+                  amount,
+                  cuotaAmount,
+                  advanceAmount,
+                });
                 openCashReceiptPrint({
                     payerName: sale.buyer_name,
-                    amount,
+                    amount: fields.amount,
                     currency: sale.currency,
-                    concept: saleInstallmentConcept(sale, inst),
+                    concept: fields.concept,
                     floor: sale.property_floor,
                     apartment: sale.property_apartment,
                     direction: sale.property_address || sale.property_direction,
