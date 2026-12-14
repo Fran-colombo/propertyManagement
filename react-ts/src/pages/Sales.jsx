@@ -20,6 +20,7 @@ import {
   collectSaleInstallment,
   deleteSaleInstallment,
   getSales,
+  shiftSaleDueDates,
   updateSaleBuyerContact,
   updateSaleInstallment,
   uploadSaleDocument,
@@ -226,6 +227,9 @@ export default function Sales() {
   const [dueDateError, setDueDateError] = useState("");
   const [editingDueId, setEditingDueId] = useState(null);
   const [editingAmountId, setEditingAmountId] = useState(null);
+  const [editingPaidId, setEditingPaidId] = useState(null);
+  const [editingPaidAtId, setEditingPaidAtId] = useState(null);
+  const [shiftingPlan, setShiftingPlan] = useState(false);
   const [newCuota, setNewCuota] = useState({
     due_date: todayISO(),
     amount: "",
@@ -504,6 +508,80 @@ export default function Sales() {
       setDueDateError(err.message || "No se pudo cambiar el monto");
     } finally {
       setDueDateSavingId(null);
+    }
+  };
+
+  const applyPaidAmount = async (inst, rawAmount) => {
+    if (!cuotasSale || !inst) return;
+    const amountPaid = Math.round(Number(rawAmount) * 100) / 100;
+    if (Number.isNaN(amountPaid) || amountPaid < 0) {
+      setDueDateError("Indicá un monto cobrado válido.");
+      return;
+    }
+    if (Math.abs(amountPaid - Number(inst.amount_paid || 0)) < 0.009) {
+      setEditingPaidId(null);
+      return;
+    }
+    setDueDateSavingId(inst.id);
+    setDueDateError("");
+    try {
+      const updated = await updateSaleInstallment(cuotasSale.id, inst.id, {
+        amount_paid: amountPaid,
+      });
+      setCuotasSale(updated);
+      setEditingPaidId(null);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo corregir el cobro");
+    } finally {
+      setDueDateSavingId(null);
+    }
+  };
+
+  const applyPaidAt = async (inst, paidAt) => {
+    if (!cuotasSale || !inst) return;
+    const day = isoDay(paidAt);
+    if (!day) {
+      setEditingPaidAtId(null);
+      return;
+    }
+    if (isoDay(inst.paid_at) === day) {
+      setEditingPaidAtId(null);
+      return;
+    }
+    setDueDateSavingId(inst.id);
+    setDueDateError("");
+    try {
+      const updated = await updateSaleInstallment(cuotasSale.id, inst.id, {
+        paid_at: day,
+      });
+      setCuotasSale(updated);
+      setEditingPaidAtId(null);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo cambiar la fecha de cobro");
+    } finally {
+      setDueDateSavingId(null);
+    }
+  };
+
+  const shiftPlan = async (months) => {
+    if (!cuotasSale) return;
+    const label =
+      months < 0
+        ? "Las cuotas pasan un mes atrás. Lo cobrado y la fecha real de pago se mantienen. El adelanto no se mueve."
+        : "Las cuotas pasan un mes adelante. Lo cobrado y la fecha real de pago se mantienen. El adelanto no se mueve.";
+    if (!window.confirm(label)) return;
+    setShiftingPlan(true);
+    setDueDateError("");
+    try {
+      const updated = await shiftSaleDueDates(cuotasSale.id, months);
+      setCuotasSale(updated);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo correr el plan");
+    } finally {
+      setShiftingPlan(false);
     }
   };
 
@@ -945,6 +1023,8 @@ export default function Sales() {
           setDueDateError("");
           setEditingDueId(null);
           setEditingAmountId(null);
+          setEditingPaidId(null);
+          setEditingPaidAtId(null);
         }}
         size="lg"
         centered
@@ -955,14 +1035,35 @@ export default function Sales() {
         <Modal.Body>
           {cuotasSale && (
             <>
-              <p className="small text-muted mb-3">
+              <p className="small text-muted mb-2">
                 Comprador: {cuotasSale.buyer_name || "—"}
                 {cuotasSale.buyer_phone ? ` · Tel. ${cuotasSale.buyer_phone}` : ""}
                 {cuotasSale.buyer_email ? ` · ${cuotasSale.buyer_email}` : ""} · Total{" "}
                 {money(cuotasSale.total_amount, cuotasSale.currency)} · {statusBadge(cuotasSale.status)}
                 <br />
-                Podés cambiar vencimiento y monto. El total de la venta se actualiza con la suma de las cuotas.
+                Podés corregir vencimiento, monto y lo cobrado. El total de la venta se actualiza con la suma de las cuotas.
               </p>
+              <div className="d-flex flex-wrap gap-2 mb-3">
+                <Button
+                  size="sm"
+                  variant="outline-secondary"
+                  disabled={shiftingPlan || !!dueDateSavingId}
+                  onClick={() => shiftPlan(-1)}
+                >
+                  {shiftingPlan ? "Corriendo..." : "Mes atrás"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline-secondary"
+                  disabled={shiftingPlan || !!dueDateSavingId}
+                  onClick={() => shiftPlan(1)}
+                >
+                  Mes adelante
+                </Button>
+                <span className="small text-muted align-self-center">
+                  Corre el plan un mes. El adelanto no se mueve.
+                </span>
+              </div>
               {dueDateError && (
                 <Alert variant="danger" className="py-2" dismissible onClose={() => setDueDateError("")}>
                   {dueDateError}
@@ -989,9 +1090,12 @@ export default function Sales() {
                     const lastCuota = isLastCuota(cuotasSale, inst);
                     const editing = editingDueId === inst.id;
                     const editingAmount = editingAmountId === inst.id;
+                    const editingPaid = editingPaidId === inst.id;
+                    const editingPaidAt = editingPaidAtId === inst.id;
                     const canDelete =
                       Number(inst.amount_paid || 0) <= 0.009 &&
                       (cuotasSale.installments || []).length > 1;
+                    const canResetPayment = !adelanto && !pending;
                     return (
                       <tr key={inst.id} className={overdue ? "table-danger" : ""}>
                         <td>{kindBadge(inst)}</td>
@@ -1024,6 +1128,8 @@ export default function Sales() {
                                 title="Cambiar vencimiento"
                                 onClick={() => {
                                   setEditingAmountId(null);
+                                  setEditingPaidId(null);
+                                  setEditingPaidAtId(null);
                                   setEditingDueId(inst.id);
                                 }}
                               >
@@ -1043,11 +1149,11 @@ export default function Sales() {
                               {savingDue ? "Guardando..." : "Pasar al final"}
                             </Button>
                           )}
-                          {!adelanto && lastCuota && pending === false && (
+                          {canResetPayment && (
                             <Button
                               size="sm"
                               variant="link"
-                              className="p-0 mt-1 text-secondary"
+                              className="p-0 mt-1 text-secondary d-block"
                               style={{ fontSize: "0.75rem", textDecoration: "none" }}
                               disabled={!!dueDateSavingId}
                               onClick={() => applyDueDate(inst, null, { reset_payment: true })}
@@ -1087,6 +1193,8 @@ export default function Sales() {
                                 title="Cambiar monto"
                                 onClick={() => {
                                   setEditingDueId(null);
+                                  setEditingPaidId(null);
+                                  setEditingPaidAtId(null);
                                   setEditingAmountId(inst.id);
                                 }}
                               >
@@ -1096,11 +1204,87 @@ export default function Sales() {
                           )}
                         </td>
                         <td>
-                          {money(inst.amount_paid, cuotasSale.currency)}
-                          {inst.paid_at && Number(inst.amount_paid) > 0 && (
-                            <small className="text-muted d-block">
-                              Pagado el {formatDueDay(inst.paid_at)}
-                            </small>
+                          {editingPaid ? (
+                            <Form.Control
+                              type="number"
+                              size="sm"
+                              min="0"
+                              step="0.01"
+                              autoFocus
+                              defaultValue={Number(inst.amount_paid || 0)}
+                              disabled={!!dueDateSavingId}
+                              onBlur={(e) => applyPaidAmount(inst, e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  applyPaidAmount(inst, e.target.value);
+                                }
+                                if (e.key === "Escape") setEditingPaidId(null);
+                              }}
+                            />
+                          ) : (
+                            <div className="d-flex align-items-center gap-1">
+                              <span>{money(inst.amount_paid, cuotasSale.currency)}</span>
+                              <Button
+                                size="sm"
+                                variant="link"
+                                className="p-0 text-secondary"
+                                style={{ lineHeight: 1 }}
+                                disabled={!!dueDateSavingId}
+                                title="Corregir cobro"
+                                onClick={() => {
+                                  setEditingDueId(null);
+                                  setEditingAmountId(null);
+                                  setEditingPaidAtId(null);
+                                  setEditingPaidId(inst.id);
+                                }}
+                              >
+                                <Pencil size={12} />
+                              </Button>
+                            </div>
+                          )}
+                          {Number(inst.amount_paid) > 0 && (
+                            editingPaidAt ? (
+                              <Form.Control
+                                type="date"
+                                size="sm"
+                                className="mt-1"
+                                autoFocus
+                                defaultValue={isoDay(inst.paid_at) || todayISO()}
+                                disabled={!!dueDateSavingId}
+                                onBlur={(e) => applyPaidAt(inst, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    applyPaidAt(inst, e.target.value);
+                                  }
+                                  if (e.key === "Escape") setEditingPaidAtId(null);
+                                }}
+                              />
+                            ) : (
+                              <small className="text-muted d-block">
+                                {inst.paid_at
+                                  ? <>Pagado el {formatDueDay(inst.paid_at)}</>
+                                  : "Sin fecha de cobro"}
+                                {" "}
+                                <Button
+                                  size="sm"
+                                  variant="link"
+                                  className="p-0 text-secondary"
+                                  style={{ lineHeight: 1, fontSize: "0.75rem" }}
+                                  disabled={!!dueDateSavingId}
+                                  title="Cambiar fecha de cobro"
+                                  onClick={() => {
+                                    setEditingDueId(null);
+                                    setEditingAmountId(null);
+                                    setEditingPaidId(null);
+                                    setEditingPaidAtId(inst.id);
+                                  }}
+                                >
+                                  <Pencil size={11} />
+                                </Button>
+                              </small>
+                            )
                           )}
                         </td>
                         <td>{pending ? money(inst.remaining, cuotasSale.currency) : "—"}</td>

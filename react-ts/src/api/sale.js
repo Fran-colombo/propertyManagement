@@ -69,6 +69,14 @@ export async function updateSaleInstallment(saleId, installmentId, data) {
   });
 }
 
+export async function shiftSaleDueDates(saleId, months) {
+  return await apiFetch(`/sales/${saleId}/shift-due-dates`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ months }),
+  });
+}
+
 export async function addSaleInstallment(saleId, data) {
   return await apiFetch(`/sales/${saleId}/installments`, {
     method: "POST",

@@ -13,6 +13,7 @@ from schemas.saleDTO import (
     PaginatedSalesResponse,
     PropertySaleResponse,
     SalesCollectionSummary,
+    ShiftSaleDueDatesDTO,
     UpdateBuyerContactDTO,
     UpdateSaleInstallmentDTO,
 )
@@ -115,10 +116,21 @@ def update_installment(
         installment_id,
         due_date=data.due_date,
         amount=data.amount,
+        amount_paid=data.amount_paid,
+        paid_at=data.paid_at,
         move_to_end=data.move_to_end,
         reset_payment=data.reset_payment,
         kind=data.kind,
     )
+
+
+@router.post("/{sale_id}/shift-due-dates", response_model=PropertySaleResponse)
+def shift_due_dates(
+    sale_id: int,
+    data: ShiftSaleDueDatesDTO,
+    service: PropertySaleService = Depends(get_service),
+):
+    return service.shift_installment_due_dates(sale_id, data.months)
 
 
 @router.post(

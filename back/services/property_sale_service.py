@@ -577,12 +577,148 @@ class PropertySaleService:
         sale.total_amount = total
         self._refresh_sale_status(sale)
 
+    def _history_rows_for_installment(
+        self, sale: PropertySale, inst: PropertySalePayment
+    ) -> list:
+        due = inst.due_date
+        kind = _normalize_kind(getattr(inst, "kind", None))
+        rows = (
+            self.db.query(TransactionHistory)
+            .filter(TransactionHistory.sale_id == sale.id)
+            .all()
+        )
+        matched = []
+        for row in rows:
+            notes = row.notes or ""
+            if kind == "adelanto":
+                if row.period_due_date == due and "Adelanto pactado" in notes:
+                    matched.append(row)
+                continue
+            if "Adelanto pactado" in notes:
+                continue
+            if due and row.period_due_date == due:
+                matched.append(row)
+        return matched
+
+    def _rewrite_installment_due_history(
+        self,
+        sale: PropertySale,
+        inst: PropertySalePayment,
+        old_due: Optional[date],
+        new_due: date,
+        kind: str,
+    ) -> None:
+        if not old_due or old_due == new_due:
+            return
+        old_iso = old_due.isoformat()
+        new_iso = new_due.isoformat()
+        cuota_marker = f"Cuota vto {old_iso}"
+        rows = (
+            self.db.query(TransactionHistory)
+            .filter(TransactionHistory.sale_id == sale.id)
+            .all()
+        )
+        for row in rows:
+            notes = row.notes or ""
+            if kind == "adelanto":
+                if row.period_due_date == old_due and "Adelanto pactado" in notes:
+                    row.period_due_date = new_due
+                    row.period_end_date = new_due
+                continue
+            if cuota_marker not in notes and row.period_due_date != old_due:
+                continue
+            if cuota_marker in notes:
+                row.notes = notes.replace(cuota_marker, f"Cuota vto {new_iso}")
+            if row.period_due_date == old_due and "Adelanto pactado" not in notes:
+                row.period_due_date = new_due
+                row.period_end_date = new_due
+        if inst.notes:
+            inst.notes = inst.notes.replace(cuota_marker, f"Cuota vto {new_iso}")
+
+    def _apply_payment_correction(
+        self,
+        sale: PropertySale,
+        inst: PropertySalePayment,
+        amount_paid: Optional[float],
+        paid_at: Optional[date],
+    ) -> bool:
+        changed = False
+        if amount_paid is not None:
+            new_paid = _round2(amount_paid)
+            if new_paid < 0:
+                raise HTTPException(status_code=400, detail="Lo cobrado no puede ser negativo.")
+            if new_paid <= 0.009:
+                if _round2(inst.amount_paid or 0) > 0.009:
+                    self._clear_installment_payment(sale, inst)
+                    changed = True
+                return changed
+
+            if new_paid + 0.009 > _round2(inst.amount or 0):
+                inst.amount = new_paid
+                changed = True
+
+            old_paid = _round2(inst.amount_paid or 0)
+            if abs(new_paid - old_paid) > 0.0001:
+                inst.amount_paid = new_paid
+                changed = True
+
+            rows = self._history_rows_for_installment(sale, inst)
+            effective_date = paid_at or inst.paid_at or inst.due_date or date.today()
+            if not rows:
+                method = (inst.method or "transferencia").strip().lower() or "transferencia"
+                receiver = normalize_received_by(inst.received_by or "DUENO")
+                inst.paid_at = effective_date
+                inst.method = method
+                inst.received_by = receiver
+                self._record_history(
+                    sale, inst, new_paid, effective_date, method, receiver, None
+                )
+                changed = True
+            else:
+                rows_sorted = sorted(rows, key=lambda r: r.id or 0)
+                primary = rows_sorted[0]
+                for extra in rows_sorted[1:]:
+                    self.db.delete(extra)
+                if abs(_round2(primary.amount) - new_paid) > 0.0001:
+                    primary.amount = new_paid
+                    changed = True
+                if paid_at is not None and primary.date != paid_at:
+                    primary.date = paid_at
+                    if primary.remitted_to_owner:
+                        primary.remitted_at = paid_at
+                    changed = True
+                if not inst.paid_at or (paid_at is not None and inst.paid_at != paid_at):
+                    inst.paid_at = effective_date
+                    changed = True
+                if new_paid + 0.009 >= _round2(inst.amount or 0):
+                    inst.paid_at = effective_date
+
+        elif paid_at is not None:
+            if _round2(inst.amount_paid or 0) <= 0.009:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No hay cobro para cambiar la fecha.",
+                )
+            if inst.paid_at != paid_at:
+                inst.paid_at = paid_at
+                changed = True
+            for row in self._history_rows_for_installment(sale, inst):
+                if row.date != paid_at:
+                    row.date = paid_at
+                    if row.remitted_to_owner:
+                        row.remitted_at = paid_at
+                    changed = True
+
+        return changed
+
     def update_installment_due_date(
         self,
         sale_id: int,
         installment_id: int,
         due_date: Optional[date] = None,
         amount: Optional[float] = None,
+        amount_paid: Optional[float] = None,
+        paid_at: Optional[date] = None,
         move_to_end: bool = False,
         reset_payment: bool = False,
         kind: Optional[str] = None,
@@ -619,6 +755,10 @@ class PropertySaleService:
                 current_kind = new_kind
                 changed = True
 
+        if amount_paid is not None or paid_at is not None:
+            if self._apply_payment_correction(sale, inst, amount_paid, paid_at):
+                changed = True
+
         if amount is not None:
             new_amount = _round2(amount)
             paid = _round2(inst.amount_paid or 0)
@@ -633,34 +773,21 @@ class PropertySaleService:
 
         if due_date is not None:
             old = inst.due_date
-            old_iso = old.isoformat() if old else ""
-            new_iso = due_date.isoformat()
             date_changed = due_date != old
             if date_changed:
+                self._rewrite_installment_due_history(
+                    sale, inst, old, due_date, current_kind
+                )
                 inst.due_date = due_date
                 changed = True
-                cuota_marker = f"Cuota vto {old_iso}"
-                rows = (
-                    self.db.query(TransactionHistory)
-                    .filter(TransactionHistory.sale_id == sale.id)
-                    .all()
-                )
-                for row in rows:
-                    notes = row.notes or ""
-                    if current_kind == "adelanto":
-                        if row.period_due_date == old and "Adelanto pactado" in notes:
-                            row.period_due_date = due_date
-                            row.period_end_date = due_date
-                        continue
-                    if cuota_marker not in notes:
-                        continue
-                    if row.period_due_date == old:
-                        row.period_due_date = due_date
-                        row.period_end_date = due_date
-                    row.notes = notes.replace(cuota_marker, f"Cuota vto {new_iso}")
-                if inst.notes:
-                    inst.notes = inst.notes.replace(cuota_marker, f"Cuota vto {new_iso}")
-        elif not move_to_end and amount is None and kind is None and not reset_payment:
+        elif (
+            not move_to_end
+            and amount is None
+            and amount_paid is None
+            and paid_at is None
+            and kind is None
+            and not reset_payment
+        ):
             raise HTTPException(status_code=400, detail="Indicá el vencimiento o el monto")
 
         if reset_payment and current_kind != "adelanto":
@@ -678,6 +805,41 @@ class PropertySaleService:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"No se pudo actualizar la cuota: {e}",
+            )
+        return self._to_response(self._load_sale(sale.id))
+
+    def shift_installment_due_dates(
+        self, sale_id: int, months: int
+    ) -> PropertySaleResponse:
+        if months not in (-1, 1):
+            raise HTTPException(
+                status_code=400,
+                detail="Solo se puede correr un mes atrás o adelante.",
+            )
+        sale = self._load_sale(sale_id)
+        targets = [
+            inst
+            for inst in sale.installments
+            if _normalize_kind(getattr(inst, "kind", None)) != "adelanto" and inst.due_date
+        ]
+        if not targets:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay cuotas para correr (el adelanto no se mueve).",
+            )
+        for inst in targets:
+            old = inst.due_date
+            new_due = old + relativedelta(months=months)
+            self._rewrite_installment_due_history(sale, inst, old, new_due, "cuota")
+            inst.due_date = new_due
+        try:
+            self._sync_sale_total_from_installments(sale)
+            self.db.commit()
+        except Exception as e:
+            self.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"No se pudo correr el plan: {e}",
             )
         return self._to_response(self._load_sale(sale.id))
 
@@ -758,18 +920,8 @@ class PropertySaleService:
         return self._to_response(self._load_sale(sale.id))
 
     def _clear_installment_payment(self, sale: PropertySale, inst: PropertySalePayment) -> None:
-        due = inst.due_date
-        rows = (
-            self.db.query(TransactionHistory)
-            .filter(TransactionHistory.sale_id == sale.id)
-            .all()
-        )
-        for row in rows:
-            notes = row.notes or ""
-            if "Adelanto pactado" in notes:
-                continue
-            if due and row.period_due_date == due:
-                self.db.delete(row)
+        for row in self._history_rows_for_installment(sale, inst):
+            self.db.delete(row)
         inst.amount_paid = 0.0
         inst.paid_at = None
         inst.method = None

@@ -39,9 +39,15 @@ class CollectSalePaymentDTO(BaseModel):
 class UpdateSaleInstallmentDTO(BaseModel):
     due_date: Optional[date] = None
     amount: Optional[float] = Field(None, gt=0)
+    amount_paid: Optional[float] = Field(None, ge=0)
+    paid_at: Optional[date] = None
     move_to_end: bool = False
     reset_payment: bool = False
     kind: Optional[str] = None
+
+
+class ShiftSaleDueDatesDTO(BaseModel):
+    months: int = Field(..., description="-1 o 1")
 
 
 class UpdateBuyerContactDTO(BaseModel):
