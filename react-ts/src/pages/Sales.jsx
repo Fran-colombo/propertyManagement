@@ -97,7 +97,7 @@ function nextPendingInstallment(sale) {
 }
 
 function kindBadge(inst) {
-  if (isAdvance(inst)) return <Badge bg="info">Adelanto</Badge>;
+  if (isAdvance(inst)) return <Badge bg="info">Cuota anticipo</Badge>;
   return <Badge bg="light" text="dark">Cuota</Badge>;
 }
 
@@ -534,6 +534,24 @@ export default function Sales() {
     }
   };
 
+  const applyKind = async (inst, kind) => {
+    if (!cuotasSale || !inst) return;
+    const next = kind === "adelanto" ? "adelanto" : "cuota";
+    const current = isAdvance(inst) ? "adelanto" : "cuota";
+    if (next === current) return;
+    setDueDateSavingId(inst.id);
+    setDueDateError("");
+    try {
+      const updated = await updateSaleInstallment(cuotasSale.id, inst.id, { kind: next });
+      setCuotasSale(updated);
+      await load();
+    } catch (err) {
+      setDueDateError(err.message || "No se pudo cambiar el tipo");
+    } finally {
+      setDueDateSavingId(null);
+    }
+  };
+
   const applyPaidAmount = async (inst, rawAmount) => {
     if (!cuotasSale || !inst) return;
     const amountPaid = Math.round(Number(rawAmount) * 100) / 100;
@@ -592,8 +610,8 @@ export default function Sales() {
     if (!cuotasSale) return;
     const label =
       months < 0
-        ? "Las cuotas pasan un mes atrás. Lo cobrado y la fecha real de pago se mantienen. El adelanto no se mueve."
-        : "Las cuotas pasan un mes adelante. Lo cobrado y la fecha real de pago se mantienen. El adelanto no se mueve.";
+        ? "Las cuotas pasan un mes atrás. Lo cobrado y la fecha real de pago se mantienen. Las cuotas anticipo no se mueven."
+        : "Las cuotas pasan un mes adelante. Lo cobrado y la fecha real de pago se mantienen. Las cuotas anticipo no se mueven.";
     if (!window.confirm(label)) return;
     setShiftingPlan(true);
     setDueDateError("");
@@ -1084,7 +1102,7 @@ export default function Sales() {
                   Mes adelante
                 </Button>
                 <span className="small text-muted align-self-center">
-                  Corre el plan un mes. El adelanto no se mueve.
+                  Corre el plan un mes. Las cuotas anticipo no se mueven.
                 </span>
               </div>
               {dueDateError && (
@@ -1121,7 +1139,18 @@ export default function Sales() {
                     const canResetPayment = !adelanto && !pending;
                     return (
                       <tr key={inst.id} className={overdue ? "table-danger" : ""}>
-                        <td>{kindBadge(inst)}</td>
+                        <td style={{ minWidth: 140 }}>
+                          <Form.Select
+                            size="sm"
+                            value={adelanto ? "adelanto" : "cuota"}
+                            disabled={!!dueDateSavingId}
+                            onChange={(e) => applyKind(inst, e.target.value)}
+                            aria-label="Tipo de ítem"
+                          >
+                            <option value="adelanto">Cuota anticipo</option>
+                            <option value="cuota">Cuota</option>
+                          </Form.Select>
+                        </td>
                         <td>
                           {editing ? (
                             <Form.Control
@@ -1386,7 +1415,7 @@ export default function Sales() {
                       onChange={(e) => setNewCuota({ ...newCuota, kind: e.target.value })}
                     >
                       <option value="cuota">Cuota</option>
-                      <option value="adelanto">Adelanto</option>
+                      <option value="adelanto">Cuota anticipo</option>
                     </Form.Select>
                   </Col>
                   <Col md={3}>
@@ -1440,13 +1469,13 @@ export default function Sales() {
         <Form onSubmit={submitPay}>
           <Modal.Header closeButton>
             <Modal.Title>
-              {payTarget && isAdvance(payTarget.inst) ? "Cobrar adelanto" : "Cobrar cuota"}
+              {payTarget && isAdvance(payTarget.inst) ? "Cobrar cuota anticipo" : "Cobrar cuota"}
             </Modal.Title>
           </Modal.Header>
           <Modal.Body>
             <p className="small text-muted">
               {payTarget?.sale?.property_direction} ·{" "}
-              {payTarget && isAdvance(payTarget.inst) ? "adelanto pactado" : "cuota"} · saldo{" "}
+              {payTarget && isAdvance(payTarget.inst) ? "cuota anticipo" : "cuota"} · saldo{" "}
               {money(payTarget?.inst?.remaining, payTarget?.sale?.currency)}
             </p>
             <Form.Group className="mb-3">

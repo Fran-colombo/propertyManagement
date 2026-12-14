@@ -36,7 +36,14 @@ def _sale_payment_status(total: float, paid: float) -> str:
 
 def _normalize_kind(value) -> str:
     text = str(value or "cuota").strip().lower()
-    if text in ("adelanto", "advance", "down_payment"):
+    if text in (
+        "adelanto",
+        "anticipo",
+        "cuota_anticipo",
+        "cuota anticipo",
+        "advance",
+        "down_payment",
+    ):
         return "adelanto"
     return "cuota"
 

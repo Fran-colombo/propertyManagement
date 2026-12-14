@@ -96,7 +96,7 @@ export function saleInstallmentConcept(sale, installment, opts = {}) {
   const currency = opts.currency || sale?.currency;
   let base = "pago de cuota";
   if (kind === "adelanto") {
-    base = "pago de adelanto pactado";
+    base = "pago de cuota anticipo";
   } else {
     const cuotas = (sale?.installments || []).filter(
       (row) => String(row.kind || "cuota").toLowerCase() !== "adelanto"
