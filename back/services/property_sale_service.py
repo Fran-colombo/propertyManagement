@@ -82,31 +82,45 @@ class PropertySaleService:
         sale: PropertySale,
         inst: PropertySalePayment,
         history_rows: Optional[list] = None,
-    ) -> list[SaleInstallmentPaymentResponse]:
-        rows = sorted(
-            self._history_rows_for_installment(sale, inst, history_rows),
-            key=lambda r: (r.date or date.min, r.id or 0),
-        )
-        return [
-            SaleInstallmentPaymentResponse(
-                id=row.id,
-                amount=_round2(row.amount),
-                date=row.date,
-                method=row.method,
-                notes=row.notes,
+    ):
+        try:
+            rows = sorted(
+                self._history_rows_for_installment(sale, inst, history_rows),
+                key=lambda r: (r.date or date.min, r.id or 0),
             )
-            for row in rows
-            if _round2(row.amount) > 0.009
-        ]
+            out = []
+            for row in rows:
+                amount = _round2(getattr(row, "amount", 0))
+                if amount <= 0.009 or not getattr(row, "id", None):
+                    continue
+                out.append(
+                    SaleInstallmentPaymentResponse(
+                        id=int(row.id),
+                        amount=amount,
+                        date=getattr(row, "date", None),
+                        method=getattr(row, "method", None),
+                        notes=getattr(row, "notes", None),
+                    )
+                )
+            return out
+        except Exception:
+            return []
 
-    def _to_response(self, sale: PropertySale) -> PropertySaleResponse:
+    def _to_response(
+        self, sale: PropertySale, *, include_payments: bool = True
+    ) -> PropertySaleResponse:
         paid = _round2(sum(inst.amount_paid or 0 for inst in sale.installments))
         total = _round2(sale.total_amount)
         garage = sale.garage if sale.garage_id else None
         prop = garage.property if garage else sale.property
         seller = sale.seller
         buyer = sale.buyer
-        history_rows = self._sale_history_rows(sale)
+        history_rows = []
+        if include_payments:
+            try:
+                history_rows = self._sale_history_rows(sale)
+            except Exception:
+                history_rows = []
         return PropertySaleResponse(
             id=sale.id,
             property_id=sale.property_id,
@@ -144,7 +158,11 @@ class PropertySaleService:
                     received_by=inst.received_by,
                     notes=inst.notes,
                     kind=_normalize_kind(getattr(inst, "kind", None)),
-                    payments=self._installment_payments(sale, inst, history_rows),
+                    payments=(
+                        self._installment_payments(sale, inst, history_rows)
+                        if include_payments
+                        else []
+                    ),
                 )
                 for inst in sorted(sale.installments, key=_installment_sort_key)
             ],
@@ -593,7 +611,7 @@ class PropertySaleService:
         pages = ceil(total / page_size) if page_size and total else 0
         summary = self.collection_summary()
         return PaginatedSalesResponse(
-            items=[self._to_response(s) for s in items],
+            items=[self._to_response(s, include_payments=False) for s in items],
             total=total,
             page=page,
             page_size=page_size,

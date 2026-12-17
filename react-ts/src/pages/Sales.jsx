@@ -19,6 +19,7 @@ import {
   addSaleInstallment,
   collectSaleInstallment,
   deleteSaleInstallment,
+  getSale,
   getSales,
   shiftSaleDueDates,
   updateSaleBuyerContact,
@@ -982,9 +983,18 @@ export default function Sales() {
                         <Button
                           size="sm"
                           variant="outline-primary"
-                          onClick={() => {
-                            setCuotasSale(sale);
+                          onClick={async () => {
                             setPayTarget(null);
+                            setDueDateError("");
+                            setCuotasSale(sale);
+                            try {
+                              const full = await getSale(sale.id);
+                              setCuotasSale(full);
+                            } catch (err) {
+                              setDueDateError(
+                                err.message || "No se pudieron cargar los pagos de las cuotas."
+                              );
+                            }
                           }}
                         >
                           Ver cuotas

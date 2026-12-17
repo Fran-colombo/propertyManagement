@@ -4,6 +4,10 @@ from pydantic import BaseModel, Field
 from schemas.enums.enums import CurrencyEnum
 
 
+def _empty_payment_list():
+    return []
+
+
 class SaleInstallmentInput(BaseModel):
     due_date: date
     amount: float = Field(..., gt=0)
@@ -83,7 +87,7 @@ class SaleInstallmentResponse(BaseModel):
     received_by: Optional[str] = None
     notes: Optional[str] = None
     kind: str = "cuota"
-    payments: List[SaleInstallmentPaymentResponse] = []
+    payments: List[SaleInstallmentPaymentResponse] = Field(default_factory=_empty_payment_list)
 
 
 class PropertySaleResponse(BaseModel):
