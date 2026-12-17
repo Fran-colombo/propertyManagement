@@ -91,28 +91,16 @@ export function buildClientReceiptText(data = {}) {
   ].join("\n");
 }
 
-export function saleInstallmentConcept(sale, installment, opts = {}) {
+export function saleInstallmentConcept(sale, installment, _opts = {}) {
   const kind = String(installment?.kind || "cuota").toLowerCase();
-  const currency = opts.currency || sale?.currency;
-  let base = "pago de cuota";
-  if (kind === "adelanto") {
-    base = "pago de saldo anticipo";
-  } else {
-    const cuotas = (sale?.installments || []).filter(
-      (row) => String(row.kind || "cuota").toLowerCase() !== "adelanto"
-    );
-    const index = cuotas.findIndex((row) => row.id === installment?.id);
-    const n = index >= 0 ? index + 1 : 1;
-    const total = Math.max(cuotas.length, 1);
-    base = `pago de cuota ${n}/${total}`;
-  }
-  const advance = Math.round(Number(opts.advanceAmount || 0) * 100) / 100;
-  if (advance <= 0.009) return base;
-  const cuotaPart = Math.round(Number(opts.cuotaAmount || 0) * 100) / 100;
-  if (cuotaPart > 0.009) {
-    return `${base} por ${formatMoney(cuotaPart, currency)} y adelanto de ${formatMoney(advance, currency)} para la próxima cuota`;
-  }
-  return `${base} y adelanto de ${formatMoney(advance, currency)} para la próxima cuota`;
+  if (kind === "adelanto") return "pago de saldo anticipo";
+  const cuotas = (sale?.installments || []).filter(
+    (row) => String(row.kind || "cuota").toLowerCase() !== "adelanto"
+  );
+  const index = cuotas.findIndex((row) => row.id === installment?.id);
+  const n = index >= 0 ? index + 1 : 1;
+  const total = Math.max(cuotas.length, 1);
+  return `pago de cuota ${n}/${total}`;
 }
 
 /** Parse "Incluye adelanto de $3.00 a las siguientes." from installment notes. */
@@ -125,33 +113,13 @@ export function saleAdvanceFromNotes(notes) {
 }
 
 /**
- * Recibo de UN pago (historial). El monto del comprobante es lo cobrado en ese pago,
- * aunque sea mayor al monto de la cuota.
+ * Recibo de UN pago. El total es lo cobrado; el concepto no desglosa.
  */
 export function salePaymentReceiptFields(sale, installment, payment, opts = {}) {
-  const currency = opts.currency || sale?.currency;
   const paid = Math.round(Number(payment?.amount ?? opts.amount ?? 0) * 100) / 100;
-  const cuotaAmount = Math.round(Number(installment?.amount || 0) * 100) / 100;
-  const noteAdvance = saleAdvanceFromNotes(payment?.notes || installment?.notes);
-  const advance =
-    opts.advanceAmount != null
-      ? Math.round(Number(opts.advanceAmount) * 100) / 100
-      : noteAdvance;
-  // Si el sobrante ya está dentro de este pago (pagó 900 sobre cuota 897),
-  // el recibo muestra 900 y detalla cuota + adelanto solo cuando el adelanto
-  // fue anotado aparte y no está duplicando el total.
-  const surplus = Math.max(0, Math.round((paid - cuotaAmount) * 100) / 100);
-  const showAdvance = advance > 0.009 && Math.abs(advance - surplus) < 0.02;
-  const conceptAdvance = showAdvance ? surplus : 0;
-  const conceptCuota =
-    conceptAdvance > 0.009 ? Math.round((paid - conceptAdvance) * 100) / 100 : paid;
   return {
     amount: paid,
-    concept: saleInstallmentConcept(sale, installment, {
-      currency,
-      cuotaAmount: conceptAdvance > 0.009 ? conceptCuota : undefined,
-      advanceAmount: conceptAdvance,
-    }),
+    concept: saleInstallmentConcept(sale, installment),
     issuedAt: payment?.date || installment?.paid_at || installment?.due_date,
   };
 }
