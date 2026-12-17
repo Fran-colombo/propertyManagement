@@ -1397,10 +1397,17 @@ export default function Sales() {
                                     : [];
                                 return rows.map((payment, idx) => {
                                   const dates = saleReceiptDates(cuotasSale, inst);
+                                  // Un solo cobro en la cuota → el recibo es exactamente "Pagado".
+                                  // Varios cobros → cada comprobante usa el monto de ese pago.
+                                  const receiptAmount =
+                                    rows.length === 1
+                                      ? Number(inst.amount_paid || payment.amount || 0)
+                                      : Number(payment.amount || 0);
                                   const fields = salePaymentReceiptFields(
                                     cuotasSale,
                                     inst,
-                                    payment
+                                    payment,
+                                    { amount: receiptAmount }
                                   );
                                   return (
                                     <Button
