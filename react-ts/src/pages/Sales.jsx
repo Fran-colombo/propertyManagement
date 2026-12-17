@@ -30,6 +30,7 @@ import { mediaUrl } from "../utils/mediaUrl";
 import { updateProperty } from "../api/property";
 import FeedbackModal from "../components/FeedbackModal";
 import {
+  isSaleAdelantoFragment,
   openCashReceiptPrint,
   salePaymentReceiptFields,
   saleReceiptDates,
@@ -1372,13 +1373,19 @@ export default function Sales() {
                               </Button>
                             ) : (
                               (() => {
-                                const payments = (inst.payments || []).filter(
-                                  (row) => Number(row.amount) > 0.009
+                                const rawPayments = inst.payments || [];
+                                const payments = rawPayments.filter(
+                                  (row) =>
+                                    Number(row.amount) > 0.009 && !isSaleAdelantoFragment(row)
                                 );
+                                const onlyAdelantoFragments =
+                                  rawPayments.length > 0 &&
+                                  payments.length === 0 &&
+                                  rawPayments.some(isSaleAdelantoFragment);
                                 const rows =
                                   payments.length > 0
                                     ? payments
-                                    : Number(inst.amount_paid) > 0.009
+                                    : !onlyAdelantoFragments && Number(inst.amount_paid) > 0.009
                                     ? [
                                         {
                                           id: `fallback-${inst.id}`,
@@ -1390,6 +1397,11 @@ export default function Sales() {
                                     : [];
                                 return rows.map((payment, idx) => {
                                   const dates = saleReceiptDates(cuotasSale, inst);
+                                  const fields = salePaymentReceiptFields(
+                                    cuotasSale,
+                                    inst,
+                                    payment
+                                  );
                                   return (
                                     <Button
                                       key={payment.id || idx}
@@ -1397,11 +1409,6 @@ export default function Sales() {
                                       variant="outline-secondary"
                                       onClick={() => {
                                         try {
-                                          const fields = salePaymentReceiptFields(
-                                            cuotasSale,
-                                            inst,
-                                            payment
-                                          );
                                           openCashReceiptPrint({
                                             payerName: cuotasSale.buyer_name,
                                             amount: fields.amount,
@@ -1425,10 +1432,13 @@ export default function Sales() {
                                     >
                                       {rows.length > 1
                                         ? `Comprobante ${idx + 1} (${money(
-                                            payment.amount,
+                                            fields.amount,
                                             cuotasSale.currency
                                           )})`
-                                        : "Generar comprobante"}
+                                        : `Generar comprobante (${money(
+                                            fields.amount,
+                                            cuotasSale.currency
+                                          )})`}
                                     </Button>
                                   );
                                 });
@@ -1757,7 +1767,7 @@ export default function Sales() {
                   sale,
                   inst,
                   { amount, date: paidAt, notes: inst?.notes },
-                  { cuotaAmount, advanceAmount }
+                  { amount }
                 );
                 openCashReceiptPrint({
                     payerName: sale.buyer_name,

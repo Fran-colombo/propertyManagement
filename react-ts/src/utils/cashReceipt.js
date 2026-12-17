@@ -82,13 +82,9 @@ export function buildCashReceiptText(data = {}) {
   ].join("\n");
 }
 
+/** Misma redacción arriba y abajo: las dos copias del recibo son idénticas. */
 export function buildClientReceiptText(data = {}) {
-  const p = receiptParts(data);
-  return [
-    p.dateLine,
-    "",
-    `Se otorga el presente comprobante a ${p.payerName} por haber abonado la suma de ${p.amountWords} en concepto de ${p.concept}, unidad ${p.unidad}, edificio ${p.edificio}, mes ${p.month}.`,
-  ].join("\n");
+  return buildCashReceiptText(data);
 }
 
 export function saleInstallmentConcept(sale, installment, _opts = {}) {
@@ -112,15 +108,87 @@ export function saleAdvanceFromNotes(notes) {
   return Math.round(parseFloat(match[1].replace(/,/g, "")) * 100) / 100 || 0;
 }
 
+/** True if this history row is only the leftover applied to a later cuota. */
+export function isSaleAdelantoFragment(payment) {
+  return /Adelanto\.\s*Sobra de la cuota vto/i.test(String(payment?.notes || ""));
+}
+
+function dueIso(value) {
+  return value ? String(value).slice(0, 10) : "";
+}
+
+/** Plata que se aplicó después como adelanto a otras cuotas, misma entrega. */
+export function saleLinkedAdelantoTotal(sale, sourceDueDate) {
+  const iso = dueIso(sourceDueDate);
+  if (!iso) return 0;
+  let total = 0;
+  for (const inst of sale?.installments || []) {
+    for (const row of inst.payments || []) {
+      const notes = String(row.notes || "");
+      if (!isSaleAdelantoFragment(row)) continue;
+      if (!notes.includes(iso)) continue;
+      total += Number(row.amount || 0);
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+function sortedSaleCuotas(sale) {
+  return (sale?.installments || [])
+    .filter((row) => String(row.kind || "cuota").toLowerCase() !== "adelanto")
+    .slice()
+    .sort((a, b) => String(a.due_date || "").localeCompare(String(b.due_date || "")));
+}
+
+/** Sobrante aplicado a la cuota siguiente (ej. 3 de 900) aunque no haya nota de historial. */
+export function saleNextCuotaAdelantoLeftover(sale, installment) {
+  const cuotas = sortedSaleCuotas(sale);
+  const idx = cuotas.findIndex((row) => row.id === installment?.id);
+  if (idx < 0 || idx >= cuotas.length - 1) return 0;
+  const next = cuotas[idx + 1];
+  const nextPaid = Math.round(Number(next.amount_paid || 0) * 100) / 100;
+  const nextAmount = Math.round(Number(next.amount || 0) * 100) / 100;
+  if (nextPaid <= 0.009) return 0;
+  // Solo el adelanto parcial: no una cuota siguiente cobrada entera.
+  if (nextPaid + 0.009 >= nextAmount) return 0;
+  const fragments = (next.payments || []).filter(isSaleAdelantoFragment);
+  if (fragments.length > 0) {
+    return Math.round(
+      fragments.reduce((sum, row) => sum + Number(row.amount || 0), 0) * 100
+    ) / 100;
+  }
+  // Sin historial etiquetado: parcial chico en la siguiente = sobrante de esta entrega.
+  const thisAmount = Math.round(Number(installment?.amount || 0) * 100) / 100;
+  const maxLeftover = Math.max(50, Math.round(thisAmount * 0.2 * 100) / 100);
+  if (nextPaid > maxLeftover + 0.009) return 0;
+  return nextPaid;
+}
+
 /**
- * Recibo de UN pago. El total es lo cobrado; el concepto no desglosa.
+ * Plata que nos dieron en esa entrega (ej. 900), aunque el sistema haya
+ * asentado 897 acá y 3 en la cuota siguiente. Un solo recibo por esa plata.
+ */
+export function saleCashReceivedForPayment(sale, installment, payment, opts = {}) {
+  if (opts.amount != null) {
+    return Math.round(Number(opts.amount) * 100) / 100;
+  }
+  const base = Math.round(Number(payment?.amount ?? installment?.amount_paid ?? 0) * 100) / 100;
+  const linked = saleLinkedAdelantoTotal(sale, installment?.due_date);
+  const fromNote = saleAdvanceFromNotes(payment?.notes || installment?.notes);
+  const nextLeftover = saleNextCuotaAdelantoLeftover(sale, installment);
+  const extra = Math.max(linked, fromNote, nextLeftover);
+  return Math.round((base + Math.max(0, extra)) * 100) / 100;
+}
+
+/**
+ * Recibo por la plata de la entrega. El concepto no desglosa.
  */
 export function salePaymentReceiptFields(sale, installment, payment, opts = {}) {
-  const paid = Math.round(Number(payment?.amount ?? opts.amount ?? 0) * 100) / 100;
+  const paid = saleCashReceivedForPayment(sale, installment, payment, opts);
   return {
     amount: paid,
     concept: saleInstallmentConcept(sale, installment),
-    issuedAt: payment?.date || installment?.paid_at || installment?.due_date,
+    issuedAt: payment?.date || opts.issuedAt || installment?.paid_at || installment?.due_date,
   };
 }
 
@@ -195,8 +263,9 @@ function receiptBlockHtml({ dateLine, body, signatureUrl }) {
 }
 
 export async function openCashReceiptPrint(data) {
-  const archive = splitReceipt(typeof data === "string" ? data : buildCashReceiptText(data));
-  const client = splitReceipt(typeof data === "string" ? data : buildClientReceiptText(data));
+  const text = typeof data === "string" ? data : buildCashReceiptText(data);
+  const archive = splitReceipt(text);
+  const client = splitReceipt(text);
   let signatureUrl = null;
   try {
     const info = await getReceiptSignature();
