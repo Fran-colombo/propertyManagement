@@ -30,7 +30,7 @@ import { updateProperty } from "../api/property";
 import FeedbackModal from "../components/FeedbackModal";
 import {
   openCashReceiptPrint,
-  saleCashReceiptFields,
+  salePaymentReceiptFields,
   saleReceiptDates,
 } from "../utils/cashReceipt";
 import { downloadSalesReport, fetchAllSales } from "../utils/salesExport";
@@ -376,6 +376,7 @@ export default function Sales() {
             amount,
             cuotaAmount,
             advanceAmount: advanceAmount > 0.009 ? advanceAmount : 0,
+            paidAt: payForm.paid_at || undefined,
           },
         });
       }
@@ -1360,32 +1361,68 @@ export default function Sales() {
                                 Cobrar
                               </Button>
                             ) : (
-                              <Button
-                                size="sm"
-                                variant="outline-secondary"
-                                onClick={() => {
-                                  try {
-                                    const dates = saleReceiptDates(cuotasSale, inst);
-                                    const fields = saleCashReceiptFields(cuotasSale, inst);
-                                    openCashReceiptPrint({
-                                        payerName: cuotasSale.buyer_name,
-                                        amount: fields.amount,
-                                        currency: cuotasSale.currency,
-                                        concept: fields.concept,
-                                        floor: cuotasSale.property_floor,
-                                        apartment: cuotasSale.property_apartment,
-                                        direction: cuotasSale.property_address || cuotasSale.property_direction,
-                                        garageLabel: saleGarageLabel(cuotasSale),
-                                        periodDate: dates.periodDate,
-                                        issuedAt: dates.issuedAt,
-                                      });
-                                  } catch (err) {
-                                    window.alert(err.message || "No se pudo generar el comprobante.");
-                                  }
-                                }}
-                              >
-                                Generar comprobante
-                              </Button>
+                              (() => {
+                                const payments = (inst.payments || []).filter(
+                                  (row) => Number(row.amount) > 0.009
+                                );
+                                const rows =
+                                  payments.length > 0
+                                    ? payments
+                                    : Number(inst.amount_paid) > 0.009
+                                    ? [
+                                        {
+                                          id: `fallback-${inst.id}`,
+                                          amount: inst.amount_paid,
+                                          date: inst.paid_at,
+                                          notes: inst.notes,
+                                        },
+                                      ]
+                                    : [];
+                                return rows.map((payment, idx) => {
+                                  const dates = saleReceiptDates(cuotasSale, inst);
+                                  return (
+                                    <Button
+                                      key={payment.id || idx}
+                                      size="sm"
+                                      variant="outline-secondary"
+                                      onClick={() => {
+                                        try {
+                                          const fields = salePaymentReceiptFields(
+                                            cuotasSale,
+                                            inst,
+                                            payment
+                                          );
+                                          openCashReceiptPrint({
+                                            payerName: cuotasSale.buyer_name,
+                                            amount: fields.amount,
+                                            currency: cuotasSale.currency,
+                                            concept: fields.concept,
+                                            floor: cuotasSale.property_floor,
+                                            apartment: cuotasSale.property_apartment,
+                                            direction:
+                                              cuotasSale.property_address ||
+                                              cuotasSale.property_direction,
+                                            garageLabel: saleGarageLabel(cuotasSale),
+                                            periodDate: dates.periodDate,
+                                            issuedAt: fields.issuedAt || dates.issuedAt,
+                                          });
+                                        } catch (err) {
+                                          window.alert(
+                                            err.message || "No se pudo generar el comprobante."
+                                          );
+                                        }
+                                      }}
+                                    >
+                                      {rows.length > 1
+                                        ? `Comprobante ${idx + 1} (${money(
+                                            payment.amount,
+                                            cuotasSale.currency
+                                          )})`
+                                        : "Generar comprobante"}
+                                    </Button>
+                                  );
+                                });
+                              })()
                             )}
                             {canDelete && (
                               <Button
@@ -1703,13 +1740,15 @@ export default function Sales() {
         onGenerateReceipt={
           feedback?.receipt
             ? () => {
-                const { sale, inst, amount, cuotaAmount, advanceAmount } = feedback.receipt;
+                const { sale, inst, amount, cuotaAmount, advanceAmount, paidAt } =
+                  feedback.receipt;
                 const dates = saleReceiptDates(sale, inst);
-                const fields = saleCashReceiptFields(sale, inst, {
-                  amount,
-                  cuotaAmount,
-                  advanceAmount,
-                });
+                const fields = salePaymentReceiptFields(
+                  sale,
+                  inst,
+                  { amount, date: paidAt, notes: inst?.notes },
+                  { cuotaAmount, advanceAmount }
+                );
                 openCashReceiptPrint({
                     payerName: sale.buyer_name,
                     amount: fields.amount,
@@ -1720,7 +1759,7 @@ export default function Sales() {
                     direction: sale.property_address || sale.property_direction,
                     garageLabel: saleGarageLabel(sale),
                     periodDate: dates.periodDate,
-                    issuedAt: dates.issuedAt,
+                    issuedAt: fields.issuedAt || dates.issuedAt,
                   });
               }
             : undefined

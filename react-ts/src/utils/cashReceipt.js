@@ -124,29 +124,49 @@ export function saleAdvanceFromNotes(notes) {
   return Math.round(parseFloat(match[1].replace(/,/g, "")) * 100) / 100 || 0;
 }
 
-/** Amount and concept for a sale cash receipt, including overpay applied as adelanto. */
-export function saleCashReceiptFields(sale, installment, opts = {}) {
+/**
+ * Recibo de UN pago (historial). El monto del comprobante es lo cobrado en ese pago,
+ * aunque sea mayor al monto de la cuota.
+ */
+export function salePaymentReceiptFields(sale, installment, payment, opts = {}) {
   const currency = opts.currency || sale?.currency;
+  const paid = Math.round(Number(payment?.amount ?? opts.amount ?? 0) * 100) / 100;
+  const cuotaAmount = Math.round(Number(installment?.amount || 0) * 100) / 100;
+  const noteAdvance = saleAdvanceFromNotes(payment?.notes || installment?.notes);
   const advance =
     opts.advanceAmount != null
       ? Math.round(Number(opts.advanceAmount) * 100) / 100
-      : saleAdvanceFromNotes(installment?.notes);
-  const cuotaAmount =
-    opts.cuotaAmount != null
-      ? Math.round(Number(opts.cuotaAmount) * 100) / 100
-      : Math.round(Number(installment?.amount_paid || installment?.amount || 0) * 100) / 100;
-  const total =
-    opts.amount != null
-      ? Math.round(Number(opts.amount) * 100) / 100
-      : Math.round((cuotaAmount + Math.max(0, advance)) * 100) / 100;
+      : noteAdvance;
+  // Si el sobrante ya está dentro de este pago (pagó 900 sobre cuota 897),
+  // el recibo muestra 900 y detalla cuota + adelanto solo cuando el adelanto
+  // fue anotado aparte y no está duplicando el total.
+  const surplus = Math.max(0, Math.round((paid - cuotaAmount) * 100) / 100);
+  const showAdvance = advance > 0.009 && Math.abs(advance - surplus) < 0.02;
+  const conceptAdvance = showAdvance ? surplus : 0;
+  const conceptCuota =
+    conceptAdvance > 0.009 ? Math.round((paid - conceptAdvance) * 100) / 100 : paid;
   return {
-    amount: total,
+    amount: paid,
     concept: saleInstallmentConcept(sale, installment, {
       currency,
-      cuotaAmount,
-      advanceAmount: advance,
+      cuotaAmount: conceptAdvance > 0.009 ? conceptCuota : undefined,
+      advanceAmount: conceptAdvance,
     }),
+    issuedAt: payment?.date || installment?.paid_at || installment?.due_date,
   };
+}
+
+/** @deprecated Prefer salePaymentReceiptFields per payment row. */
+export function saleCashReceiptFields(sale, installment, opts = {}) {
+  const payment = {
+    amount: opts.amount,
+    date: opts.issuedAt,
+    notes: installment?.notes,
+  };
+  if (opts.amount == null) {
+    payment.amount = Number(installment?.amount_paid || installment?.amount || 0);
+  }
+  return salePaymentReceiptFields(sale, installment, payment, opts);
 }
 
 /** Receipt is dated on the day it was paid; the "mes" line follows the cuota due date. */

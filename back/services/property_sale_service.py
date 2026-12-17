@@ -15,6 +15,7 @@ from schemas.saleDTO import (
     CollectSalePaymentDTO,
     PaginatedSalesResponse,
     PropertySaleResponse,
+    SaleInstallmentPaymentResponse,
     SaleInstallmentResponse,
     SellPropertyDTO,
 )
@@ -76,6 +77,28 @@ class PropertySaleService:
             return garage_display_label(sale.garage)
         return self._property_label(sale.property) if sale.property else "Sin dirección"
 
+    def _installment_payments(
+        self,
+        sale: PropertySale,
+        inst: PropertySalePayment,
+        history_rows: Optional[list] = None,
+    ) -> list[SaleInstallmentPaymentResponse]:
+        rows = sorted(
+            self._history_rows_for_installment(sale, inst, history_rows),
+            key=lambda r: (r.date or date.min, r.id or 0),
+        )
+        return [
+            SaleInstallmentPaymentResponse(
+                id=row.id,
+                amount=_round2(row.amount),
+                date=row.date,
+                method=row.method,
+                notes=row.notes,
+            )
+            for row in rows
+            if _round2(row.amount) > 0.009
+        ]
+
     def _to_response(self, sale: PropertySale) -> PropertySaleResponse:
         paid = _round2(sum(inst.amount_paid or 0 for inst in sale.installments))
         total = _round2(sale.total_amount)
@@ -83,6 +106,7 @@ class PropertySaleService:
         prop = garage.property if garage else sale.property
         seller = sale.seller
         buyer = sale.buyer
+        history_rows = self._sale_history_rows(sale)
         return PropertySaleResponse(
             id=sale.id,
             property_id=sale.property_id,
@@ -120,6 +144,7 @@ class PropertySaleService:
                     received_by=inst.received_by,
                     notes=inst.notes,
                     kind=_normalize_kind(getattr(inst, "kind", None)),
+                    payments=self._installment_payments(sale, inst, history_rows),
                 )
                 for inst in sorted(sale.installments, key=_installment_sort_key)
             ],
@@ -586,18 +611,24 @@ class PropertySaleService:
         sale.total_amount = total
         self._refresh_sale_status(sale)
 
-    def _history_rows_for_installment(
-        self, sale: PropertySale, inst: PropertySalePayment
-    ) -> list:
-        due = inst.due_date
-        kind = _normalize_kind(getattr(inst, "kind", None))
-        rows = (
+    def _sale_history_rows(self, sale: PropertySale) -> list:
+        return (
             self.db.query(TransactionHistory)
             .filter(TransactionHistory.sale_id == sale.id)
             .all()
         )
+
+    def _history_rows_for_installment(
+        self,
+        sale: PropertySale,
+        inst: PropertySalePayment,
+        rows: Optional[list] = None,
+    ) -> list:
+        due = inst.due_date
+        kind = _normalize_kind(getattr(inst, "kind", None))
+        source = rows if rows is not None else self._sale_history_rows(sale)
         matched = []
-        for row in rows:
+        for row in source:
             notes = row.notes or ""
             if kind == "adelanto":
                 if row.period_due_date == due and "Adelanto pactado" in notes:
@@ -662,9 +693,8 @@ class PropertySaleService:
                     changed = True
                 return changed
 
-            if new_paid + 0.009 > _round2(inst.amount or 0):
-                inst.amount = new_paid
-                changed = True
+            # El monto de la cuota no se toca: puede pagarse de más y el recibo
+            # muestra lo cobrado en ese pago.
 
             old_paid = _round2(inst.amount_paid or 0)
             if abs(new_paid - old_paid) > 0.0001:
@@ -770,12 +800,9 @@ class PropertySaleService:
 
         if amount is not None:
             new_amount = _round2(amount)
-            paid = _round2(inst.amount_paid or 0)
-            if new_amount + 0.009 < paid:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"El monto no puede ser menor a lo ya cobrado (${paid:,.2f}).",
-                )
+            if new_amount <= 0:
+                raise HTTPException(status_code=400, detail="El monto tiene que ser mayor a 0")
+            # Puede ser menor a lo pagado: la cuota pactada y lo cobrado son cosas distintas.
             if abs(new_amount - _round2(inst.amount)) > 0.0001:
                 inst.amount = new_amount
                 changed = True

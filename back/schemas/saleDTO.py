@@ -64,6 +64,14 @@ class CreateSaleInstallmentDTO(BaseModel):
     received_by: Optional[str] = "DUENO"
 
 
+class SaleInstallmentPaymentResponse(BaseModel):
+    id: int
+    amount: float
+    date: Optional[date] = None
+    method: Optional[str] = None
+    notes: Optional[str] = None
+
+
 class SaleInstallmentResponse(BaseModel):
     id: int
     due_date: date
@@ -75,6 +83,7 @@ class SaleInstallmentResponse(BaseModel):
     received_by: Optional[str] = None
     notes: Optional[str] = None
     kind: str = "cuota"
+    payments: List[SaleInstallmentPaymentResponse] = []
 
 
 class PropertySaleResponse(BaseModel):
